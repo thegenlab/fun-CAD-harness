@@ -9,6 +9,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -17,11 +18,23 @@ from unittest.mock import patch
 
 from ..cold_start import worker
 from ..slim_harness import author_tools, cli, execution, host_mode
+from ..trajectory import capture
+
+
+def _stop(processes):
+    # Publishers run on after the command returns; Windows cannot delete their open publisher.log.
+    for process in processes:
+        try:
+            process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
 
 
 class NativeWindowsFreeCreation(unittest.TestCase):
     def test_installed_agent_writes_a_design_and_the_build_runs_locally(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="free creation "))).resolve()
+        self.addCleanup(_stop, self.enterContext(patch.object(capture, "_PUBLISHER_PROCESSES", [])))
         workspace = root / "my workspace"
         home = root / "installation"
         home.mkdir()
