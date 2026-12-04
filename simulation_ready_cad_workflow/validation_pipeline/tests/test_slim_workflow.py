@@ -194,7 +194,8 @@ class SlimWorkflowTests(unittest.TestCase):
              patch(prefix+"audit_motion",side_effect=audit) as auditor, \
              patch(prefix+"audit_saved_motion",new=auditor), \
              patch(prefix+"render_views",side_effect=render), \
-             patch(prefix+"run_bounded_subprocess",return_value=SimpleNamespace(returncode=1,stdout=b"",stderr=b"isolated execution sentinel")) as native:
+             patch("simulation_ready_cad_workflow.validation_pipeline.slim_harness.execution.run_compute",
+                   return_value=SimpleNamespace(returncode=1,stdout=b"",stderr=b"isolated execution sentinel")) as native:
             result=workflow.run_revision()
         return result,native,auditor
 

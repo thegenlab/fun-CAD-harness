@@ -1,4 +1,4 @@
-"""跨设计启动滞后、逆转和真实整周观察；不算机械物理通过。"""
+"""Cross-design start-up lag, reversal and real full-cycle observation; does not count as a mechanical physics pass."""
 
 import unittest, math
 from benchmark_templates.observations import CycleReturnObserver

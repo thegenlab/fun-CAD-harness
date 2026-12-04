@@ -1,0 +1,6 @@
+--- a/dist/sandbox/linux-sandbox-utils.js
++++ b/dist/sandbox/linux-sandbox-utils.js
+@@ -2558 +2558,2 @@
+-        bwrapArgs.push('--unshare-pid');
++        // strict-ipc-namespace-v1: System V IPC must not connect independent experiments.
++        bwrapArgs.push('--unshare-pid', '--unshare-ipc');

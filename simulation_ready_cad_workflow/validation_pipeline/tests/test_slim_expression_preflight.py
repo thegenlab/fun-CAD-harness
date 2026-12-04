@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from ..slim_harness.cli import create_project
 from ..slim_harness.contracts import DeliveryError, load_scene
 from ..slim_harness.measurements import evaluate_assertions, validate_expression
 from ..slim_harness.workflow import SlimWorkflow, digest
@@ -34,11 +35,13 @@ class SlimExpressionPreflightTests(unittest.TestCase):
         return target, value
 
     def test_actual_r04_expression_rejected_before_geometry_and_physics(self):
-        project = self.root / "project"
+        project = create_project(self.root, "expression", "Observe winding.")
         path, _ = self.scene(D_R04_WINDING, project / "runs/r01/design/scene.json")
         criteria = project / "criteria.json"
         criteria.write_text("{}", encoding="utf-8")
         workflow = SlimWorkflow.__new__(SlimWorkflow)
+        workflow.template_mode = None
+        workflow.building = False
         workflow.project = project
         workflow.state = {"revision": 1}
         workflow.criteria_sha256 = digest(criteria)

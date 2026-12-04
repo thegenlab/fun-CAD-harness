@@ -147,7 +147,7 @@ class LegacyCurrentGateAuditTests(unittest.TestCase):
         self.assertEqual(case["status"], "SKIPPED_BY_SCOPE")
         self.assertFalse(case["run_directory_read"])
         self.assertEqual(report["skipped_case_count"], 1)
-        self.assertIn("未读取", render_markdown(report))
+        self.assertIn("not read", render_markdown(report))
 
 
 if __name__ == "__main__":

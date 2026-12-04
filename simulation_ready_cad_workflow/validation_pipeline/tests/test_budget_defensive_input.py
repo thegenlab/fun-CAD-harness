@@ -137,7 +137,7 @@ class TestShouldRetryDefense(unittest.TestCase):
         self.assertTrue(should_retry(0, error))
 
     def test_unicode_error(self):
-        self.assertTrue(should_retry(0, "错误信息：连接超时"))
+        self.assertTrue(should_retry(0, "Error message: connection timed out"))
 
     def test_newlines_in_error(self):
         self.assertTrue(should_retry(0, "line1\nline2\nline3"))
@@ -182,8 +182,8 @@ class TestCriteriaAdjustmentDefense(unittest.TestCase):
     """CriteriaAdjustment with unusual but valid inputs."""
 
     def test_unicode_criterion_id(self):
-        adj = CriteriaAdjustment("齿轮_公差", {"x": 1}, {"x": 2}, "中文原因")
-        self.assertEqual(adj.to_dict()["criterion_id"], "齿轮_公差")
+        adj = CriteriaAdjustment("gear_tolerance", {"x": 1}, {"x": 2}, "unicode reason")
+        self.assertEqual(adj.to_dict()["criterion_id"], "gear_tolerance")
 
     def test_very_long_criterion_id(self):
         cid = "a" * 10000

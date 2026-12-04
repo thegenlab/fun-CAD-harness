@@ -1,4 +1,4 @@
-"""不同设计同名Python模块隔离；复现真实BM03→BM10串内力入口的问题。"""
+"""Isolation of same-named Python modules across different designs; reproduces the problem of the real BM03->BM10 series internal force entry."""
 
 from pathlib import Path
 import tempfile, unittest, sys, types

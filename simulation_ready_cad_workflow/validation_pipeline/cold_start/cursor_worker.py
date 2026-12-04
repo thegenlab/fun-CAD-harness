@@ -12,8 +12,11 @@ import time
 from pathlib import Path
 from typing import Any, Sequence
 
+from ..runtime.child_environment import utf8_child_environment
+from ..runtime.process_containment import ProcessContainment, WINDOWS_CREATE_SUSPENDED
 from ..runtime.system_probe import terminate_process_tree
-from .cli_invocation import cli_command
+from ..slim_harness import host_mode
+from .cli_invocation import cli_command, prompt_stdin
 from .token_watch import TokenWatch
 from .worker import RESPONSE_SCHEMA
 
@@ -145,6 +148,8 @@ class CursorCliWorker:
         retain_independent_session: bool,
         independent_session_id: str | None,
     ) -> list[str]:
+        if host_mode.native_windows():
+            raise ValueError("Cursor CLI is unsupported on native Windows. Run Cursor in WSL2 or choose Codex, Claude Code or Kimi.")
         command = [
             self.executable,
             "-p",
@@ -248,7 +253,8 @@ class CursorCliWorker:
         from ..slim_harness.budget import ObservedWaitRecoveryRequired
         with events_path.open("w", encoding="utf-8") as events, stderr_path.open(
             "w", encoding="utf-8"
-        ) as stderr:
+        ) as stderr, prompt_stdin(prompt_path) as stdin, ProcessContainment() as tree:
+            pending_input = turn_prompt if stdin == subprocess.PIPE else None
             token_watch = TokenWatch(
                 output_dir,
                 session_id=independent_session_id if independent_session_id is not None else None if independent else self.session_id,
@@ -259,26 +265,26 @@ class CursorCliWorker:
                 process = subprocess.Popen(
                     command,
                     cwd=str(workspace),
-                    stdin=subprocess.PIPE,
+                    stdin=stdin,
                     text=True,
                     encoding="utf-8",
                     stdout=events,
-                    env=launch.environment(turn_environment()) if launch is not None else turn_environment(),
+                    env=launch.environment(turn_environment()) if launch is not None else utf8_child_environment(turn_environment()),
                     stderr=stderr,
                     shell=False,
-                    creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
+                    creationflags=(subprocess.CREATE_NO_WINDOW | WINDOWS_CREATE_SUSPENDED if os.name == "nt" else 0),
                     **(launch.popen_options if launch is not None else {}),
                 )
+                tree.attach_and_resume(process, max_job_memory_bytes=None)
                 token_watch.start()
                 if getattr(self, "construction_project", None) is not None:
                     from ..slim_harness.construction_worker import communicate_budgeted
-                    communicate_budgeted(process, turn_prompt, timeout_seconds, self.construction_project, events_path)
+                    communicate_budgeted(process, pending_input, timeout_seconds, self.construction_project, events_path)
                 elif controller is None:
-                    process.communicate(input=turn_prompt, timeout=timeout_seconds)
+                    process.communicate(input=pending_input, timeout=timeout_seconds)
                 else:
                     controller.worker_observer_pid = process.pid
                     controller.save()
-                    pending_input = turn_prompt
                     while True:
                         remaining = controller.worker_remaining(timeout_seconds, started)
                         if remaining <= 0:

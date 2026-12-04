@@ -4,7 +4,12 @@
   const boot = window.QUEST_BOOT || {};
   const root = document.getElementById("launch");
   const token = new URLSearchParams(location.hash.slice(1)).get("human") || "";
-  const PROVIDERS = { codex: "Codex CLI", codex_app: "Codex App", anthropic: "Anthropic API", claude_code: "Claude Code", cursor: "Cursor", kimi: "Kimi" };
+  const MODES = {
+    free: ["自由创作", "用你自己的任务描述，从零设计一个机构。"],
+    benchmark: ["基准任务", "使用 FunCADBench 登记的英文任务原文，不做任何修改。"],
+    custom: ["自定义实验", "以基准机构族为基础，加入明确记录的实验改动。"],
+  };
+  const PROVIDERS = { codex: "Codex CLI", claude: "Claude Code", claude_code: "Claude Code", cursor: "Cursor", kimi: "Kimi" };
   const TIERS = { light: "轻量", medium: "标准", high: "完整" };
   const CHECKS = {
     cad_python: ["CAD Python", "需要能导入 build123d、OCP 和 trimesh。按 CAD_TOOLCHAIN.md 安装 CAD 环境，并用 SIMREADY_CAD_PYTHON 指向它。"],
@@ -12,13 +17,12 @@
   };
   const AGENT_HINTS = {
     codex: { cli: "安装 Codex CLI：npm install -g @openai/codex", auth: "运行 codex login，或设置 OPENAI_API_KEY。" },
-    codex_app: { cli: "安装 Codex CLI：npm install -g @openai/codex", auth: "运行 codex login，或设置 OPENAI_API_KEY。" },
     claude_code: { cli: "安装 Claude Code：npm install -g @anthropic-ai/claude-code", auth: "运行 claude 并完成登录，或设置 ANTHROPIC_API_KEY。" },
-    anthropic: { auth: "设置 ANTHROPIC_API_KEY（或 ANTHROPIC_AUTH_TOKEN）。" },
-    cursor: { cli: "实验性：安装 Cursor CLI（cursor-agent）并登录。" },
-    kimi: { cli: "实验性：安装 Kimi CLI（kimi）并登录。" },
+    cursor: { cli: "安装 Cursor CLI（cursor-agent）并登录。" },
+    kimi: { cli: "安装 Kimi CLI（kimi）并登录。" },
   };
   const ERRORS = {
+    LAUNCH_NO_AGENT: "没有可用的创作 Agent。请先运行 bench setup -a AGENT。",
     HUMAN_DECISION_CAPABILITY_REQUIRED: "缺少操作授权：请打开服务启动时终端打印的 New task 链接（含 #human=…）。",
     LAUNCH_CONTENT_TYPE: "请求格式不正确。",
     LAUNCH_ORIGIN: "拒绝跨站点的启动请求。",
@@ -27,6 +31,10 @@
     LAUNCH_PROJECT_EXISTS: "这个项目 ID 已存在。换一个 ID，或在项目页继续运行原项目。",
     LAUNCH_MODE_UNAVAILABLE: "当前工作区不提供这个模式。",
     LAUNCH_TASK_REQUIRED: "自由创作需要填写任务描述。",
+    LAUNCH_FAMILY_INVALID: "请选择一个已登记的机构族。",
+    LAUNCH_CUSTOM_REQUIRED: "自定义实验至少需要一项明确改动。",
+    LAUNCH_CUSTOM_INVALID: "自定义实验设置不正确。",
+    LAUNCH_MODE_FIELDS: "当前模式不接受这些内容。",
     LAUNCH_FIELD_INVALID: "有字段取值不正确。",
     LAUNCH_FIELD_UNKNOWN: "请求包含未知字段。",
     LAUNCH_CHRONO_MISSING: "找不到填写的 Chrono Python。",
@@ -40,6 +48,7 @@
   const SANDBOX_PACKAGES = { bwrap: "bubblewrap", socat: "socat" };
   const i18n = window.i18n || { toggleMarkup: () => "" };
   let options = null;
+  let projectEdited = false;
   let checksTimer = null;
 
   function esc(value) {
@@ -74,6 +83,7 @@
 
   function field(name) { return root.querySelector(`[name="${name}"]`); }
   function value(name) { return String(field(name)?.value || "").trim(); }
+  function selectedMode() { return root.querySelector('[name="mode"]:checked')?.value || "free"; }
 
   function choice(items, selected, blank) {
     return `${blank == null ? "" : `<option value="">${esc(blank)}</option>`}${items.map(([id, label]) => `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(label)}</option>`).join("")}`;
@@ -87,13 +97,14 @@
     const execution = options.execution || {};
     if (execution.mode === "formal") return `<p class="launch-banner">正式沙箱：Agent 编写的程序在隔离沙箱中运行。</p>`;
     if (execution.mode === "container") return `<p class="launch-banner">容器模式：Agent 编写的程序在当前容器内运行，与宿主机隔离程度取决于容器配置。</p>`;
-    if (execution.mode === "local") return `<p class="launch-banner is-warning"><strong>本机模式</strong>Agent 编写的代码会直接在这台机器上以当前用户身份运行，并能读写当前用户可访问的文件。只在你信任的环境中使用，推荐使用容器。</p>`;
+    if (execution.mode === "local") return "";
     return `<p class="launch-banner is-error"><strong>无法运行 Agent 程序</strong>这个分发既没有正式沙箱，也不允许本地执行；运行会在第一步失败。${esc(execution.error || "")}</p>`;
   }
 
   function noticeBanners() {
     const notices = [];
     if (!token) notices.push(`<p class="launch-banner is-error"><strong>缺少操作授权</strong>这个页面需要服务启动时终端打印的 New task 链接（以 <code>#human=…</code> 结尾）。请从终端复制完整链接重新打开。</p>`);
+    if (!options.providers?.length) notices.push(`<p class="launch-banner is-error">${ERRORS.LAUNCH_NO_AGENT}</p>`);
     if (options.unavailable) notices.push(`<p class="launch-banner is-error"><strong>不能从这里启动</strong>${esc(ERRORS[options.unavailable.error] || "")} ${esc(options.unavailable.detail)}</p>`);
     const active = options.concurrency?.active || [];
     const limit = options.concurrency?.limit || 1;
@@ -108,7 +119,7 @@
   function checkRow(item) {
     let label, detail, hint;
     if (item.provider) {
-      const hints = AGENT_HINTS[item.provider] || {};
+      const hints = AGENT_HINTS[item.provider === "claude" ? "claude_code" : item.provider] || {};
       label = providerLabel({ id: item.provider, experimental: item.experimental });
       const parts = [];
       if (item.cli) parts.push(item.cli_found ? `${item.cli} ${item.version || ""}`.trim() : `未找到 ${item.cli}`);
@@ -145,21 +156,35 @@
   }
 
   function render() {
+    const modes = ["free", "benchmark", "custom"].filter((mode) => (options.modes || ["free"]).includes(mode));
     const providers = options.providers || [];
-    const provider = providers[0] || { id: "codex", default_model: "", default_reasoning: "high" };
+    const provider = providers[0] || {};
     const tier = (options.tiers || []).find((item) => item.id === options.default_tier);
+    const families = (options.families || []).map((item) => [item.id, `${item.id} · ${item.title}`]);
     const examples = options.examples || [];
     const reasoning = (options.reasoning || []).map((item) => [item, item]);
-    const disabled = !token || options.unavailable ? "disabled" : "";
+    const disabled = !token || options.unavailable || !providers.length ? "disabled" : "";
     root.innerHTML = `
       <header class="launch-header"><nav><a href="${esc(`${boot.basePath || ""}/${location.hash}`)}">← 机械工作台</a><a href="${esc(monitorUrl(boot.basePath, "", location.hash))}">运行监控</a></nav>${i18n.toggleMarkup("lang-toggle-corner")}<h1>新任务</h1><p>描述要设计的机构，选择 Agent 和预算，然后立即开始或加入队列。所有实验都能在“运行监控”中查看、停止或继续。</p></header>
       <div class="launch-notices">${noticeBanners()}</div>
       <div class="launch-layout">
         <form class="launch-form" novalidate>
+          <fieldset class="launch-section"><legend>模式</legend><div class="launch-modes">${modes.map((mode, index) => `<label><input type="radio" name="mode" value="${esc(mode)}" ${index === 0 ? "checked" : ""}><strong>${esc((MODES[mode] || [mode])[0])}</strong><small>${esc((MODES[mode] || ["", ""])[1])}</small></label>`).join("")}</div></fieldset>
           <section class="launch-section"><label class="launch-field"><span>项目 ID</span><input name="project" maxlength="128" value="${esc(defaultProjectId())}" spellcheck="false"><small>保存在 .runtime_runs/projects/&lt;项目 ID&gt;，之后不能改名。</small></label></section>
-          <section class="launch-section">
-            <label class="launch-field"><span>任务描述</span><textarea name="task" rows="10" placeholder="例如：设计一个手摇曲柄驱动的齿轮减速机构，输出轴转速为输入的 1/4……"></textarea></label>
+          <section class="launch-section" data-mode-section="free custom-task">
+            <label class="launch-field"><span data-task-label>任务描述</span><textarea name="task" rows="10" placeholder="例如：设计一个手摇曲柄驱动的齿轮减速机构，输出轴转速为输入的 1/4……"></textarea></label>
             <div class="launch-task-tools"><label class="launch-file">载入 .md 文件<input type="file" data-task-file accept=".md,.txt,text/markdown,text/plain"></label>${examples.length ? `<select data-example aria-label="示例任务"><option value="">选择示例任务…</option>${examples.map((item, index) => `<option value="${index}" translate="no">${esc(item.title || item.name)}</option>`).join("")}</select>` : ""}</div>
+          </section>
+          <section class="launch-section" data-mode-section="benchmark custom" hidden>
+            <label class="launch-field"><span>机构族</span><select name="family">${choice(families, "", "选择机构族…")}</select></label>
+            <details class="launch-prompt" data-prompt hidden><summary>登记的任务原文</summary><pre data-prompt-text></pre></details>
+          </section>
+          <section class="launch-section" data-mode-section="custom" hidden>
+            <h2>实验改动</h2>
+            <label class="launch-field"><span>说明</span><textarea name="custom_notes" rows="3" placeholder="记录这次实验与基准任务的不同之处"></textarea></label>
+            <label class="launch-check-option"><input type="checkbox" name="custom_allow_equivalent_models"> 允许等效模型（柔性关节、等效接触）</label>
+            <label class="launch-check-option"><input type="checkbox" name="custom_unlimited_time"> 不限时间（不使用档位预算）</label>
+            <label class="launch-field"><span>实验组</span><select name="custom_experiment_arm">${choice((options.custom?.experiment_arms || []).map((arm) => [arm, `${arm} 组`]), "", "不使用")}</select><small>选择实验组时使用登记的构建任务，不能另写任务描述。</small></label>
           </section>
           <section class="launch-section launch-grid">
             <label class="launch-field"><span>Agent</span><select name="provider">${choice(providers.map((item) => [item.id, providerLabel(item)]), provider.id)}</select></label>
@@ -168,12 +193,12 @@
           </section>
           <section class="launch-section launch-grid">
             <label class="launch-field"><span>预算档位</span><select name="tier">${choice((options.tiers || []).map((item) => [item.id, TIERS[item.id] || item.id]), options.default_tier)}</select><small data-tier-note>${tier ? esc(tierNote(tier)) : ""}</small></label>
-            <label class="launch-field"><span>总运行时长上限</span><select name="budget_hours">${hourOptions(tier)}</select><small>Agent 的有效工作时间，不含仿真；用完后保留已有结果。</small></label>
-            <label class="launch-field"><span>单次仿真上限</span><select name="simulation_timeout_seconds">${simulationOptions(tier)}</select><small>仿真到这个时间还没完成会继续运行：先延长到两倍，最长 30 分钟，仍未完成才记为超时。</small></label>
+            <label class="launch-field"><span>总运行时长上限</span><select name="budget_hours">${hourOptions(tier)}</select><small>Agent 的有效工作时间；用完后保留已有结果。</small></label>
+            <label class="launch-field"><span>单次仿真上限</span><select name="simulation_timeout_seconds">${simulationOptions(tier)}</select><small>单个仿真超过这个时间会被停止，记为超时。</small></label>
           </section>
           <details class="launch-section launch-advanced"><summary>高级选项</summary>
             <div class="launch-grid">
-              <label class="launch-field"><span>审核 Agent</span><select name="reviewer_provider">${choice(providers.map((item) => [item.id, providerLabel(item)]), "", "默认（Codex 或 Cursor 作者用 Codex，其他与作者相同）")}</select></label>
+              <label class="launch-field"><span>审核 Agent</span><select name="reviewer_provider">${choice(providers.map((item) => [item.id, providerLabel(item)]), "", options.reviewer?.default_provider ? "默认（Codex 或 Cursor 作者用 Codex，其他与作者相同）" : "默认（与作者相同）")}</select></label>
               <label class="launch-field"><span>审核模型</span><input name="reviewer_model" placeholder="默认" spellcheck="false"></label>
               <label class="launch-field"><span>审核推理强度</span><select name="reviewer_reasoning">${choice(reasoning, "", `默认（${options.reviewer?.default_reasoning || "medium"}）`)}</select></label>
             </div>
@@ -186,7 +211,7 @@
         <aside class="launch-side" data-checks>${checksPanel()}</aside>
       </div>`;
     bind();
-    updateChecks();
+    syncMode();
     syncReasoning(provider.default_reasoning);
   }
 
@@ -217,6 +242,20 @@
     return `每版最多 ${tier.max_tasks} 项测试 · 最多 ${tier.max_parts} 个零件`;
   }
 
+  function syncMode() {
+    const mode = selectedMode();
+    const arm = value("custom_experiment_arm");
+    root.querySelectorAll("[data-mode-section]").forEach((section) => {
+      const scopes = section.dataset.modeSection.split(" ");
+      section.hidden = !(scopes.includes(mode) || (mode === "custom" && scopes.includes("custom-task") && !arm));
+    });
+    const label = root.querySelector("[data-task-label]");
+    if (label) label.textContent = mode === "custom" ? "改写任务描述（可选，留空使用登记原文）" : "任务描述";
+    if (mode === "free") root.querySelector("[data-prompt]").hidden = true;
+    else if (value("family")) loadPrompt();
+    updateChecks();
+  }
+
   function updateChecks() {
     const panel = root.querySelector("[data-checks]");
     if (panel) {
@@ -238,8 +277,34 @@
     if (!options.checks?.ready) checksTimer = setTimeout(() => pollChecks(false), 1500);
   }
 
+  let promptSerial = 0;
+  async function loadPrompt() {
+    const family = value("family");
+    const box = root.querySelector("[data-prompt]");
+    const serial = ++promptSerial;
+    if (!family) { box.hidden = true; return; }
+    try {
+      const prompt = await api(`/launch/prompt?family=${encodeURIComponent(family)}`);
+      if (serial !== promptSerial) return;
+      box.querySelector("[data-prompt-text]").textContent = prompt.text;
+      box.hidden = false;
+    } catch (error) {
+      if (serial !== promptSerial) return;
+      box.querySelector("[data-prompt-text]").textContent = `无法读取任务原文：${error.message}`;
+      box.hidden = false;
+    }
+  }
+
   function requestBody() {
-    const body = { mode: "free", project: value("project"), provider: value("provider"), model: value("model"), reasoning: value("reasoning"), tier: value("tier"), task: field("task").value };
+    const mode = selectedMode();
+    const arm = value("custom_experiment_arm");
+    const body = { mode, project: value("project"), provider: value("provider"), model: value("model"), reasoning: value("reasoning"), tier: value("tier") };
+    const task = field("task").value;
+    if (mode === "free" || (mode === "custom" && !arm && task.trim())) body.task = task;
+    if (mode !== "free") body.family = value("family");
+    if (mode === "custom") {
+      body.custom = { notes: field("custom_notes").value.trim(), allow_equivalent_models: field("custom_allow_equivalent_models").checked, unlimited_time: field("custom_unlimited_time").checked, experiment_arm: arm };
+    }
     if (value("budget_hours")) body.budget_hours = Number(value("budget_hours"));
     if (value("simulation_timeout_seconds")) body.simulation_timeout_seconds = Number(value("simulation_timeout_seconds"));
     for (const name of ["chrono_python", "reviewer_provider", "reviewer_model", "reviewer_reasoning"]) if (value(name)) body[name] = value(name);
@@ -284,6 +349,12 @@
     form.addEventListener("submit", submit);
     root.querySelector("[data-queue]").addEventListener("click", (event) => send("/launch/queue", event.currentTarget, "正在加入队列…"));
     field("model").addEventListener("change", () => syncReasoning());
+    root.querySelectorAll('[name="mode"], [name="custom_experiment_arm"]').forEach((input) => input.addEventListener("change", syncMode));
+    field("project").addEventListener("input", () => { projectEdited = true; });
+    field("family").addEventListener("change", () => {
+      if (!projectEdited && value("family")) field("project").value = defaultProjectId(value("family").toLowerCase());
+      loadPrompt();
+    });
     field("provider").addEventListener("change", () => {
       const provider = (options.providers || []).find((item) => item.id === value("provider"));
       if (provider) {

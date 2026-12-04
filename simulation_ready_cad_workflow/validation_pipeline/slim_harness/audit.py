@@ -16,6 +16,11 @@ from .validation_scope import validate_validation_scope, flexible_regions_for_pa
 
 
 CLEARANCE_PROOF_MARGIN_M = 1e-8
+# Overlap volume of two original solids below which a pose is not an interpenetration: 0.01 mm^3, a cube of
+# about 0.2 mm. It was 1e-12 (0.001 mm^3) until 2026-11: the same design and binding replayed on another CPU
+# gave overlaps of 1.3e-12 to 2.1e-12 where the first machine had 1e-13 to 6e-13 (contact dynamics amplify
+# floating-point differences), so verdicts changed with the machine.
+OVERLAP_TOLERANCE_M3 = 1e-11
 AUDIT_IMPLEMENTATION_SHA256 = hashlib.sha256(
     (source_sha256("audit.py")+source_sha256("validation_scope.py")).encode("ascii")).hexdigest()
 SOURCE_CLASSIFIER_TOLERANCE_MM = 1e-7
@@ -469,8 +474,8 @@ def audit_motion(prepared: dict, samples: list[dict], output: Path) -> dict:
             if a in solids and b in solids:
                 overlap = overlap_volume(a,b)
                 max_overlap = max(max_overlap,overlap)
-                # 0.001 mm^3 absorbs Boolean roundoff, not visible overlaps.
-                if overlap > 1e-12:
+                # Absorbs Boolean roundoff and machine-dependent contact states, not visible overlaps.
+                if overlap > OVERLAP_TOLERANCE_M3:
                     violations.append({"time_s":sample["time_s"],"body_a":a,"body_b":b,
                                        "kind":"original_solid_interpenetration","overlap_m3":overlap})
                 else:
@@ -509,7 +514,7 @@ def audit_motion(prepared: dict, samples: list[dict], output: Path) -> dict:
               "clearance_proof_policy":{"source":"original_step_brep","numerical_margin_m":CLEARANCE_PROOF_MARGIN_M,
                   "motion_bound":"relative translation + 2*source radius*sin(relative rotation angle/2)",
                   "uses_assumed_joint_rigidity":False,"counter_unit":"body_pair_at_solver_sample"},
-              "boolean_roundoff_volume_m3":1e-12,"violations":violations,
+              "boolean_roundoff_volume_m3":OVERLAP_TOLERANCE_M3,"violations":violations,
               "scope":(scope["dynamic_geometry"] if scope else "original geometry at every solver state")
                       + "; no claim between solver steps",
               "elapsed_seconds":time.monotonic()-started}

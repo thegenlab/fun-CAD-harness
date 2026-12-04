@@ -1,4 +1,4 @@
-"""两次真实针接触之间的恢复观测规则，不测试或改写机械动力学。"""
+"""Recovery observation rule between two real pin contacts; does not test or rewrite mechanical dynamics."""
 
 import unittest
 from benchmark_templates.observations import InterPluckRecoveryObserver

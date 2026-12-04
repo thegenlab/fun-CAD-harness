@@ -1,0 +1,24 @@
+--- a/dist/sandbox/http-proxy.js
++++ b/dist/sandbox/http-proxy.js
+@@ -12,6 +12,7 @@
+     'blocked-by-allowlist',
+ ];
+ import { peekForClientHello, terminateAndForward, } from './tls-terminate-proxy.js';
++import { isModelHost } from './deepseek-inference-policy.mjs';
+ import { prepareBodySubstitution, } from './body-substitution.js';
+ import { isResolvedAddressDenied } from './resolved-address-guard.js';
+ import { canonicalizeHost, connectViaParentProxy, directRequestOptions, dialDirect, formatAuthority, openConnectTunnel, proxyAuthHeader, selectParentProxyUrl, shouldBypassParentProxy, stripBrackets, stripHopByHop, } from './parent-proxy.js';
+@@ -301,6 +302,13 @@
+                     }, options.planSigv4, options.maxSigv4ResignBodyBytes);
+                     return;
+                 }
++                if (isModelHost(hostname)) {
++                    // strict-model-connect-tls-v1: a model service is reached only as inspected TLS.
++                    // Anything the sniff does not take for a TLS hello would pass as an opaque tunnel.
++                    logForDebugging(`[tls-terminate] refusing non-TLS bytes on CONNECT ${hostname}:${port}`);
++                    socket.destroy();
++                    return;
++                }
+                 logForDebugging(`[tls-terminate] non-TLS bytes on CONNECT ${hostname}:${port}; opaque-tunnelling`);
+                 head = peeked.head;
+             }

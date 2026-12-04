@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "sandbox_runtime": {
+    "package_version": "0.0.77",
+    "commit": "6fa731368807419ee157f9a3fac955fefe1019c6",
+    "source_files": [
+      {
+        "path": "vendor/seccomp-src/seccomp-unix-block.c",
+        "url": "https://raw.githubusercontent.com/anthropics/sandbox-runtime/6fa731368807419ee157f9a3fac955fefe1019c6/vendor/seccomp-src/seccomp-unix-block.c",
+        "sha256": "6802faf04898a488d0ba1d512ef23fc65a43545c017a8d516a567063a2b315dc"
+      },
+      {
+        "path": "vendor/seccomp-src/apply-seccomp.c",
+        "url": "https://raw.githubusercontent.com/anthropics/sandbox-runtime/6fa731368807419ee157f9a3fac955fefe1019c6/vendor/seccomp-src/apply-seccomp.c",
+        "sha256": "74e2ddfdef60edaf849ce13ab03def2d3ef42bf784ed79b86bab2823098f15dc"
+      }
+    ]
+  },
+  "libseccomp": {
+    "libseccomp_upstream_version": "2.5.1",
+    "matching_host_package": "2.5.1-1ubuntu1~20.04.2",
+    "header_generation": "Only VERSION_MAJOR/MINOR/MICRO placeholders expanded to 2/5/1",
+    "sources": [
+      {
+        "url": "https://raw.githubusercontent.com/seccomp/libseccomp/v2.5.1/include/seccomp.h.in",
+        "original_sha256": "b09c74515147beab1d6e59a07aca84053b2c12a01cc724dd0802c54e26c28a17",
+        "output": "seccomp.h",
+        "generated_sha256": "6741771656081720266d2d0d9109e876c402d1a31a38195d17a70b70bf4c2105"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/seccomp/libseccomp/v2.5.1/include/seccomp-syscalls.h",
+        "original_sha256": "d4cc85a4e370a1d52b7029d9dc19cff0e87e3a296bca7c6c08afb5287526595a",
+        "output": "seccomp-syscalls.h",
+        "generated_sha256": "d4cc85a4e370a1d52b7029d9dc19cff0e87e3a296bca7c6c08afb5287526595a"
+      }
+    ]
+  },
+  "candidate_generator_sha256": "81a5e63a6b3ea767ae3f9b6d559bd6e259afd472827763c25bff83f43ace93bd",
+  "patch_sha256": "c96933fb71641c3fe520270776ca079904e9c47d1f4d8c8f675b1102d08abc68",
+  "recorded_build": {
+    "compiler_version": "x86_64-linux-gnu-gcc-9 (Ubuntu 9.4.0-1ubuntu1~20.04.1) 9.4.0",
+    "compiler_sha256": "7633416c7f569942758cbffc9660b1f4b45f0abff0f076ea31b7d964b34cc694",
+    "library_package": "libseccomp2 2.5.1-1ubuntu1~20.04.2",
+    "library_sha256": "3cfdba390c07a1cdb4723838d70f8bab86bc1aad7be59277bbd02ec20177a28d",
+    "static_wrapper_flags": [
+      "-static",
+      "-O2",
+      "-Wall",
+      "-Wextra"
+    ],
+    "static_link_inputs_fully_pinned": false,
+    "libc_and_linker_constraint": "The original libc static archive and linker environment were not fully fingerprinted; binary equality must be observed, not inferred.",
+    "bpf_sha256": {
+      "baseline-aarch64.bpf": "29e0dc4080a3e5629f7d7cc4941f8a4be04ed60a68bd8a724b1acea44d824c27",
+      "baseline-x86_64.bpf": "9f5a4bdf5539a9cdacc93cdb1dd2778de21b773db3ca20170c46b571e9b9b207",
+      "candidate-aarch64.bpf": "4bda09f81ea993f07fd3e536c28d55ce9a3c629ada9404d6c2f1398b518a75c0",
+      "candidate-x86_64.bpf": "684b280317a91c036a732d7909a9d18ba179421761c3de071676ec3778f003f0"
+    },
+    "wrappers": [
+      {
+        "variant": "baseline",
+        "header_sha256": "3d435576ff6eae7ba661432c2d202464f93bdd216e294659d9e4ae50588f7f61",
+        "binary_sha256": "876a20df5329d0d8aaf83bf4f6427be13fc618337e6e0be18ef3f82feebf8b2f",
+        "binary_bytes": 819152,
+        "source_identical_to_upstream": true
+      },
+      {
+        "variant": "candidate",
+        "header_sha256": "827ad615c391372fe212482b7499131c73d914f80b615cbb5a1744a6aa507bae",
+        "binary_sha256": "9360f130079358efc93086308a221ceb47a0346710fe605f416335041943f36e",
+        "binary_bytes": 819152,
+        "source_identical_to_upstream": true
+      }
+    ]
+  },
+  "scope": "Source rebuild only; no kernel filter execution, install, account, model, or runtime-acceptance claim"
+}

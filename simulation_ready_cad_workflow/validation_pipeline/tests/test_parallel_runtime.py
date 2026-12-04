@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from simulation_ready_cad_workflow.validation_pipeline.mechanism.io import lane_execution_source_sha256
 from simulation_ready_cad_workflow.validation_pipeline.runtime import (
     JobSpec,
     JobStatus,
@@ -489,7 +490,7 @@ class ParallelRuntimeTargetedTests(unittest.TestCase):
                 "Path('partial.json').write_text('fresh')",
                 output="partial.json",
                 environment={
-                    "SIMREADY_MECHANISM_SOURCE_SHA256": "b" * 64,
+                    "SIMREADY_MECHANISM_SOURCE_SHA256": lane_execution_source_sha256(),
                 },
             )
             state = PlainQueueRunner(

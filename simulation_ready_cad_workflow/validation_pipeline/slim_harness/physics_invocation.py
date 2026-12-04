@@ -107,7 +107,7 @@ def run_physics_attempts(*,workspace,project,folder,scene,test,chrono_python,bud
                 from .execution import geometry_inputs,run_compute
                 result=run_compute([str(chrono_python),"-X","utf8","-m",
                     "simulation_ready_cad_workflow.validation_pipeline.slim_harness.runtime",str(request)],
-                    workspace=workspace,project=project,inputs=[request,*geometry_inputs(scene)],outputs=[target],
+                    workspace=workspace,project=project,inputs=[request,*geometry_inputs(scene,workspace)],outputs=[target],
                     cwd=workspace,runner=runner,**limits)
         except ActiveBudgetExhausted as exc:
             return failure({"status":"ACTIVE_BUDGET_EXHAUSTED","issues":[str(exc)],"partial_evidence":str(target)})

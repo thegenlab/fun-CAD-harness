@@ -17,6 +17,7 @@ import threading
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from simulation_ready_cad_workflow.validation_pipeline.cold_start.cli_invocation import cli_command
 from simulation_ready_cad_workflow.validation_pipeline.runtime.codex_linux_sandbox import (
     app_thread_sandbox,
     app_turn_sandbox_policy,
@@ -48,7 +49,7 @@ def _stderr(source) -> None:
 
 
 def _launch(command: list[str], cwd: str) -> subprocess.Popen:
-    child = subprocess.Popen(command, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    child = subprocess.Popen(cli_command(command), cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                              bufsize=1, shell=False,
                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)

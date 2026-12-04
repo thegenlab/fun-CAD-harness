@@ -1,0 +1,23 @@
+--- a/dist/sandbox/sandbox-manager.js
++++ b/dist/sandbox/sandbox-manager.js
+@@ -1,0 +2 @@
++import { modelInferenceDecision, isModelHost } from './deepseek-inference-policy.mjs';
+@@ -379 +380,7 @@
+-        filterRequest: config?.network.filterRequest,
++        filterRequest: async request => {
++            const isModel = isModelHost(new URL(request.url).hostname);
++            const decision = isModel ? await modelInferenceDecision(request.clone()) : null;
++            if (decision?.action === 'deny') return decision;
++            return config?.network.filterRequest
++                ? config.network.filterRequest(request) : { action: 'allow' };
++        },
+@@ -395 +402,8 @@
+-        filter: (port, host, encodedCommand) => filterNetworkRequest(port, host, sandboxAskCallback, encodedCommand),
++        filter: (port, host, encodedCommand) => {
++            // Model services require the inspected HTTP proxy, never opaque SOCKS.
++            if (isModelHost(host)) {
++                recordOutboundDeny(host, port, 'Model services require the inspected HTTP proxy');
++                return false;
++            }
++            return filterNetworkRequest(port, host, sandboxAskCallback, encodedCommand);
++        },

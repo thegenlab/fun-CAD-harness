@@ -18,7 +18,6 @@ import math
 import time
 import threading
 import os
-import re
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict
@@ -465,10 +464,6 @@ def build_incomplete_summary(
 
 MAX_RECOVERY_RETRIES = 3
 BACKOFF_BASE_SECONDS = 5.0
-# A provider outage (model at capacity, gateway balance, 5xx) can last many
-# minutes. Retry agent turns longer; recovery waits are not active time.
-PROVIDER_RECOVERY_RETRIES = 10
-PROVIDER_BACKOFF_CAP_SECONDS = 300.0
 
 
 # ---------------------------------------------------------------------------
@@ -555,9 +550,9 @@ class AdjustmentLog:
         return log
 
 
-def recovery_delay(attempt: int, cap: float = 60.0) -> float:
-    """Exponential backoff for recovery retries, capped at 60 seconds by default."""
-    return min(BACKOFF_BASE_SECONDS * (2 ** attempt), cap)
+def recovery_delay(attempt: int) -> float:
+    """Exponential backoff for recovery retries, capped at 60 seconds."""
+    return min(BACKOFF_BASE_SECONDS * (2 ** attempt), 60.0)
 
 
 def provider_needs_external_action(error) -> bool:
@@ -572,20 +567,6 @@ def provider_needs_external_action(error) -> bool:
     return _provider_retry_delay(error) is None
 
 
-def provider_outage(error, summary: str = "") -> bool:
-    """A provider-side failure that usually clears by itself, e.g. a model at capacity."""
-    # A used-up turn limit or an unreadable local response is not an outage.
-    if not isinstance(error, dict) or provider_needs_external_action(error) or error.get("kind") in {"timeout", "response"}:
-        return False
-    text = str(error.get("message", summary)).lower()
-    # Status codes only next to their label: messages also carry durations and
-    # token counts. Gateways answer an exhausted or rotating pool balance with 403.
-    return any(word in text for word in ("connection", "timed out", "temporarily", "overloaded", "at capacity",
-                                         "internal server error", "bad gateway", "service unavailable",
-                                         "gateway timeout", "stream disconnected")
-               ) or re.search(r"\b(?:api error|status|http)\W{0,4}(?:403|5\d\d)\b", text) is not None
-
-
 def _provider_retry_delay(error):
     raw=error.get("retry_after_seconds")
     if raw is None:raw=error.get("retry_after")
@@ -595,12 +576,12 @@ def _provider_retry_delay(error):
     return delay if math.isfinite(delay) and delay>=0 else None
 
 
-def should_retry(attempt: int, error: str, limit: int = MAX_RECOVERY_RETRIES) -> bool:
+def should_retry(attempt: int, error: str) -> bool:
     """Decide whether to retry after an infrastructure failure.
 
     Never retries after active-budget exhaustion or explicit termination.
     """
-    if attempt >= limit:
+    if attempt >= MAX_RECOVERY_RETRIES:
         return False
     non_retryable = {"ACTIVE_BUDGET_EXHAUSTED", "TERMINATED", "PASS"}
     if any(keyword in error for keyword in non_retryable):
@@ -988,7 +969,15 @@ class BudgetedWorker:
         grant_note=(f" Base tier remains {tier.name}; {self.budget.tracker._granted_active_seconds:g}s is separately user-authorized recovery credit."
                     if self.budget.tracker._granted_active_seconds else "")
         from .physical_parts import is_time_only_continuation
-        if is_time_only_continuation(self.budget.project, tier):
+        from .modes import template_owned_tests
+        if template_owned_tests(self.budget.project):
+            prompt += (f"\nPROJECT BUDGET: {total_limit:g} active seconds total; "
+                       f"each physical simulation at most {tier.simulation_timeout_seconds:g}s wall. "
+                       +grant_note+
+                       "The family template owns the functional tests, so there is no declared-test cap and no "
+                       "physical-part cap; still deliver an honest named physical-part inventory and keep the "
+                       "assembly as compact as the required functions allow.")
+        elif is_time_only_continuation(self.budget.project, tier):
             prompt += (f"\nPROJECT BUDGET: {total_limit:g} active seconds total; "
                        f"each physical simulation at most {tier.simulation_timeout_seconds:g}s wall. "
                        +grant_note+
@@ -1050,12 +1039,11 @@ class BudgetedWorker:
                 return {**result, "recovery_attempts":attempt, "recoverable":True, "needs_external_action":True}
             text = str(error.get("message", result.get("summary", ""))).lower()
             explicit_delay=_provider_retry_delay(error)
-            outage = provider_outage(error, result.get("summary", ""))
-            transient = outage or explicit_delay is not None or error.get("kind") in {"timeout", "launch"}
-            # An outage only waits; a timed-out turn retries active work.
-            if not transient or not should_retry(attempt, text, PROVIDER_RECOVERY_RETRIES if outage else MAX_RECOVERY_RETRIES):
+            transient = explicit_delay is not None or error.get("kind") in {"timeout", "launch"} or any(
+                word in text for word in ("connection", "timed out", "temporarily", "overloaded", "502", "503", "504", "stream disconnected"))
+            if not transient or not should_retry(attempt, text):
                 return {**result, "recovery_attempts":attempt, "recoverable":True}
-            delay = explicit_delay if explicit_delay is not None else recovery_delay(attempt, PROVIDER_BACKOFF_CAP_SECONDS)
+            delay = explicit_delay if explicit_delay is not None else recovery_delay(attempt)
             from ..mechanism.io import write_json_atomic
             state_path = self.budget.project/"workflow.json"
             state = getattr(self.budget,"state",None)

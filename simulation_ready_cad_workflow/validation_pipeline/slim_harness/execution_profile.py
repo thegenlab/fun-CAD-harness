@@ -5,7 +5,7 @@ DEFAULT_BUDGET_HOURS / DEFAULT_SIMULATION_TIMEOUT_SECONDS: recommended limits fo
 new high-tier run when none are given; None keeps the tier table's values.
 FLOATING_PART_ADVICE: tell authors about floating parts (floating_parts.py).
 """
-LOCAL_EXECUTION_ALLOWED = True
-DEFAULT_BUDGET_HOURS = 5
-DEFAULT_SIMULATION_TIMEOUT_SECONDS = 600
-FLOATING_PART_ADVICE = True
+LOCAL_EXECUTION_ALLOWED = False
+DEFAULT_BUDGET_HOURS = None
+DEFAULT_SIMULATION_TIMEOUT_SECONDS = None
+FLOATING_PART_ADVICE = False

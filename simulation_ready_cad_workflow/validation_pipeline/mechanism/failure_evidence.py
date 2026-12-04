@@ -120,46 +120,46 @@ def _missing_requirement_for_case(case: dict[str, Any]) -> str:
     ).lower()
     if "timeout" in tokens or "runtime_budget" in tokens or "runtime budget" in tokens:
         return _label(
-            "实体仿真没有在时间预算内完成，缺少可判定的完整轨迹。",
+            "The solid simulation did not finish within its time budget, so no complete trajectory can be judged.",
             "The solid simulation did not finish within its time budget, "
             "so no complete trajectory can be judged.",
         )
     if "trace_not_completed" in tokens or "trace_evidence_missing" in tokens:
         return _label(
-            "实体仿真的运行记录不完整，暂时不能判断它是否满足要求。",
+            "The run record of the solid simulation is incomplete, so it cannot yet be judged whether it meets the requirements.",
             "The solid simulation's run record is incomplete, "
             "so it cannot yet be judged against the requirements.",
         )
     if "convex component" in tokens or "geometry_legality" in tokens:
         return _label(
-            "运动实体的碰撞几何不合法，必须换成受支持且可验证的真实部件。",
+            "The collision geometry of the moving solid is invalid; it must be replaced with a supported, verifiable real part.",
             "The moving solid's collision geometry is invalid; "
             "replace it with a supported, verifiable real part.",
         )
     if "joint_drift" in tokens or "support_drift" in tokens:
         return _label(
-            "运动部件没有被轴承或导轨稳定约束，运行后偏离了应有位置。",
+            "Moving parts are not held steadily by bearings or guides and drifted from their intended position after running.",
             "Moving parts are not held steadily by bearings or guides "
             "and drifted from their intended position.",
         )
     if "off_plane" in tokens or "off_axis" in tokens:
         return _label(
-            "机构出现明显侧翻或轴外转动，说明支撑与约束仍不完整。",
+            "The mechanism visibly tipped sideways or rotated off its axis, so supports and constraints are still incomplete.",
             "The mechanism visibly tipped sideways or rotated off its axis, "
             "so supports and constraints are still incomplete.",
         )
     if "did_not_move" in tokens or "target_not_reached" in tokens:
         return _label(
-            "机构没有完成这个工况要求的有效行程。",
+            "The mechanism did not complete the effective travel this operating condition requires.",
             "The mechanism did not complete the effective travel this load case requires.",
         )
     if "dwell" in tokens or "home_stop" in tokens:
         return _label(
-            "机构没有可靠到达并保持目标位置。",
+            "The mechanism did not reliably reach and hold the target position.",
             "The mechanism did not reliably reach and hold its target position.",
         )
     return _label(
-        "实体物理运行没有满足这个工况的安全运动要求。",
+        "The physical solid run did not meet the safe-motion requirements of this operating condition.",
         "The physical run did not meet this load case's safe-motion requirements.",
     )
 
@@ -372,42 +372,42 @@ def informative_sample_index(samples: Sequence[dict[str, Any]]) -> int:
 def _reason_text(reasons: Iterable[Any]) -> str:
     mapping = {
         "physical_wrong_motion_subspace": _label(
-            "实体运动偏离声明的机构方向",
+            "Solid motion left the declared mechanism direction",
             "Solid motion left the declared mechanism direction",
         ),
         "physical_lateral_drift_exceeded": _label(
-            "实体出现过大的侧向漂移",
+            "Solid shows excessive lateral drift",
             "Solid shows excessive lateral drift",
         ),
         "physical_joint_drift_exceeded": _label(
-            "实体关节支撑漂移超限",
+            "Solid joint support drift exceeds the limit",
             "Solid joint support drift exceeds the threshold",
         ),
         "physical_off_plane_rotation_exceeded": _label(
-            "实体出现过大的离平面转动",
+            "Solid shows excessive off-plane rotation",
             "Solid shows excessive off-plane rotation",
         ),
         "physical_coupling_error_exceeded": _label(
-            "实体传动耦合误差超限",
+            "Solid drive coupling error exceeds the limit",
             "Solid drive coupling error exceeds the threshold",
         ),
         "TRACE_EVIDENCE_MISSING": _label(
-            "实体轨迹不完整，无法形成有效判定",
+            "Solid trajectory is incomplete, so no valid verdict can be formed",
             "Solid trajectory is incomplete, so no valid verdict is possible",
         ),
         "physical_illegal_interpenetration": _label(
-            "运动过程中两个真实碰撞实体发生了超限穿透",
+            "Two physical collision solids interpenetrated beyond the limit during motion",
             "Two physical collision solids interpenetrated beyond the threshold during motion",
         ),
         "physical_broad_body_pair_collision_exclusion_forbidden": _label(
-            "实体分支关闭了整对刚体碰撞，接触证据不完整",
+            "The solid branch disabled collision for a whole rigid-body pair, so contact evidence is incomplete",
             "The solid branch disabled collision for a whole rigid-body pair, "
             "so contact evidence is incomplete",
         ),
     }
     values = [str(item) for item in reasons]
-    return _label("；", ". ").join(mapping.get(item, item) for item in values) or _label(
-        "实体工况未通过", "Solid load case failed"
+    return _label("; ", ". ").join(mapping.get(item, item) for item in values) or _label(
+        "Solid operating condition failed", "Solid load case failed"
     )
 
 
@@ -473,7 +473,7 @@ def _render_trace_failure_snapshot(
     axis.set_axis_off()
     axis.set_facecolor("#ffffff")
     axis.set_title(
-        _label("失败时的实体状态（红色为运动实体）", "Solid state at failure (red = moving solids)"),
+        _label("Solid state at failure (red = moving solids)", "Solid state at failure (red = moving solids)"),
         fontsize=15,
         fontweight="bold",
     )
@@ -481,7 +481,7 @@ def _render_trace_failure_snapshot(
     info.axis("off")
     reasons = comparison.get("failure_reasons") or []
     info.text(
-        0.0, 0.93, _label("为什么失败", "Why it failed"),
+        0.0, 0.93, _label("Why it failed", "Why it failed"),
         fontsize=18, fontweight="bold", color="#17212b",
     )
     info.text(
@@ -494,18 +494,18 @@ def _render_trace_failure_snapshot(
         va="top",
     )
     info.text(
-        0.0, 0.62, _label("保留的证据", "Retained evidence"),
+        0.0, 0.62, _label("Retained evidence", "Retained evidence"),
         fontsize=14, fontweight="bold", color="#17212b",
     )
     info.text(
         0.0,
         0.54,
         _label(
-            f"工况：{comparison.get('load_case_id', '—')}\n"
-            f"判定：{comparison.get('verdict', '—')}\n"
-            f"时间：{time_s:.4f} s\n"
-            f"接触数：{sample.get('contact_count', '—')}\n"
-            f"轨迹样本：{len(samples)} 帧",
+            f"Operating condition: {comparison.get('load_case_id', '—')}\n"
+            f"Verdict: {comparison.get('verdict', '—')}\n"
+            f"Time: {time_s:.4f} s\n"
+            f"Contacts: {sample.get('contact_count', '—')}\n"
+            f"Trajectory samples: {len(samples)} frames",
             f"Load case: {comparison.get('load_case_id', '—')}\n"
             f"Verdict: {comparison.get('verdict', '—')}\n"
             f"Time: {time_s:.4f} s\n"
@@ -521,7 +521,7 @@ def _render_trace_failure_snapshot(
         0.0,
         0.18,
         _label(
-            "这张图来自失败运行的已保存轨迹，\n没有为了截图重新运行仿真。",
+            "Drawn from the saved trajectory of the failed run,\n the simulation was not rerun for this image.",
             "Drawn from the failed run's saved trajectory;\n"
             "the simulation was not rerun for this image.",
         ),
@@ -735,7 +735,7 @@ def write_runtime_timeout_failure(
     axis.set_axis_off()
     axis.set_facecolor("#ffffff")
     axis.set_title(
-        _label("实体合法，但本次物理任务超时", "Solids are valid, but this physical job timed out"),
+        _label("Solids are valid, but this physical task timed out", "Solids are valid, but this physical job timed out"),
         fontsize=16,
         fontweight="bold",
     )
@@ -743,22 +743,22 @@ def write_runtime_timeout_failure(
     component_count = int(collision_geometry.get("component_count") or 0)
     progress_known = last_progress is not None
     progress_event = str(
-        (last_progress or {}).get("event") or _label("未记录", "not recorded")
+        (last_progress or {}).get("event") or _label("Not recorded", "not recorded")
     )
     step_count = (last_progress or {}).get("step_count")
     progress_line = progress_event
     if step_count is not None:
-        progress_line += _label(f" · 第 {step_count} 步", f" · step {step_count}")
+        progress_line += _label(f" | step {step_count} so far", f" · step {step_count}")
     info.text(
-        0.0, 0.93, _label("这次失败缺的是什么？", "What is this failure missing?"),
+        0.0, 0.93, _label("What is this failure missing?", "What is this failure missing?"),
         fontsize=18, fontweight="bold", color="#17212b",
     )
     info.text(
         0.0,
         0.82,
         _label(
-            f"完整载荷程序没有在 {timeout_seconds:.0f} 秒预算内跑完。\n"
-            "这不是 CAD 非法，也不是退回代理几何；它缺的是足够快的精确接触执行，或有依据的更长预算。",
+            f"The full load program did not finish within {timeout_seconds:.0f} s budget.\n"
+            "This is not invalid CAD and not a fallback to proxy geometry; what is missing is sufficiently fast exact contact execution, or a justified longer budget.",
             "The full load program did not finish within\n"
             f"its {timeout_seconds:.0f} s budget. This is not invalid CAD\n"
             "or a fallback to proxy geometry; it needs faster\n"
@@ -771,15 +771,15 @@ def write_runtime_timeout_failure(
         wrap=True,
     )
     info.text(
-        0.0, 0.56, _label("已经确认", "Confirmed so far"),
+        0.0, 0.56, _label("Confirmed so far", "Confirmed so far"),
         fontsize=14, fontweight="bold", color="#17212b",
     )
     info.text(
         0.0,
         0.49,
         _label(
-            f"已绑定：权威 STEP 哈希\n已装配：{component_count} 个实体碰撞件\n"
-            f"已进入：真实动力学求解\n最后记录：{progress_line}",
+            f"Bound: authoritative STEP hash\n Assembled: {component_count} solid collision parts\n"
+            f"Entered: real dynamics solve\n Last record: {progress_line}",
             "Bound: authoritative STEP hash\n"
             f"Assembled: {component_count} solid collision parts\n"
             "Entered: physical dynamics solve\n"
@@ -794,7 +794,7 @@ def write_runtime_timeout_failure(
         0.0,
         0.12,
         _label(
-            "橙色是运动实体。未来通过后，可把完成轨迹/视频与这张失败证据并排比较。",
+            "Orange = moving solids. Once a run passes, its complete trajectory/video can be compared side by side with this failure evidence.",
             "Orange = moving solids. Once a run passes, compare its\n"
             "complete trajectory/video side by side with this evidence.",
         ),
@@ -1008,22 +1008,22 @@ def write_geometry_legality_failure(
     axis.set_axis_off()
     axis.set_facecolor("#ffffff")
     axis.set_title(
-        _label("尚不能进入实体物理模拟", "Not yet ready for physical solid simulation"),
+        _label("Not yet ready for physical solid simulation", "Not yet ready for physical solid simulation"),
         fontsize=16,
         fontweight="bold",
     )
     info.axis("off")
     labels = [f"{body}/{solid}" for body, solid in sorted(unsupported)]
     info.text(
-        0.0, 0.93, _label("红色部分缺什么", "What the red parts lack"),
+        0.0, 0.93, _label("What the red parts lack", "What the red parts lack"),
         fontsize=18, fontweight="bold", color="#17212b",
     )
     info.text(
         0.0,
         0.82,
         _label(
-            "这些运动实体仍是不可直接用于动态接触的非凸整块。\n"
-            "需要拆成可验证的凸实体，或改成可证明等价的精确基础形状。",
+            "These moving solids are still non-convex blocks that cannot be used directly for dynamic contact.\n"
+            "They need to be split into verifiable convex solids, or replaced with exact primitive shapes that are provably equivalent.",
             "These moving solids are still non-convex blocks\n"
             "that cannot be used directly for dynamic contact.\n"
             "Split them into verifiable convex solids, or use\n"
@@ -1036,7 +1036,7 @@ def write_geometry_legality_failure(
         wrap=True,
     )
     info.text(
-        0.0, 0.56, _label("被拒绝的实体", "Rejected solids"),
+        0.0, 0.56, _label("Rejected solids", "Rejected solids"),
         fontsize=14, fontweight="bold", color="#17212b",
     )
     info.text(
@@ -1044,7 +1044,7 @@ def write_geometry_legality_failure(
         0.49,
         "\n".join(labels[:12])
         + (
-            _label(f"\n另有 {len(labels) - 12} 个", f"\n... and {len(labels) - 12} more")
+            _label(f"\n Another {len(labels) - 12} items", f"\n... and {len(labels) - 12} more")
             if len(labels) > 12
             else ""
         ),
@@ -1058,7 +1058,7 @@ def write_geometry_legality_failure(
         0.0,
         0.12,
         _label(
-            "旧流程会用盒子替代并继续；新流程在这里失败关闭。",
+            "The old flow swapped in boxes and carried on; the new flow fails closed here.",
             "The old flow swapped in boxes and carried on;\n"
             "the new flow fails closed here.",
         ),

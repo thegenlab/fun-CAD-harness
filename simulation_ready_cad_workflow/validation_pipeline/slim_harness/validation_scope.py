@@ -14,7 +14,7 @@ from pathlib import Path, PureWindowsPath
 
 
 SCHEMA = "slim_validation_scope_v1"
-EQUIVALENT_DISPLAY_NAME = "等效弹性模型下的功能验证"
+EQUIVALENT_DISPLAY_NAME = "Functional verification under the equivalent elastic model"
 EXCLUDED_CLAIMS = [
     "Deformed original spring surfaces and winding/self-contact clearance are not solved or certified.",
     "Local stress, fatigue life and strength are not established by the equivalent model.",
@@ -130,7 +130,7 @@ def make_validation_scope(bodies, *, elastic_reference_body_ids=(), flexible_con
     value = {
         "schema_version": SCHEMA,
         "mode": "equivalent_elastic" if equivalent else "rigid_original",
-        "display_name": EQUIVALENT_DISPLAY_NAME if equivalent else "原始刚体几何下的功能验证",
+        "display_name": EQUIVALENT_DISPLAY_NAME if equivalent else "Functional verification under the original rigid body geometry",
         "elastic_reference_body_ids": sorted(references),
         "rigid_body_ids": sorted(ids-set(references)),
         "flexible_contact_regions": regions,

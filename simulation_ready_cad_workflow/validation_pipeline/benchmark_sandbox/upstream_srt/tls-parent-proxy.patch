@@ -1,0 +1,80 @@
+--- a/dist/sandbox/http-proxy.js
++++ b/dist/sandbox/http-proxy.js
+@@ -287,6 +287,8 @@
+                         hostname,
+                         port,
+                         upstreamCA: options.tlsTerminateUpstreamCA,
++                        parentProxyUrl: options.parentProxy && !shouldBypassParentProxy(options.parentProxy, hostname)
++                            ? selectParentProxyUrl(options.parentProxy, { isHttps: true }) : undefined,
+                         lookup,
+                         onFilterRequestDeny: options.onFilterRequestDenied
+                             ? (method, url, reason) => options.onFilterRequestDenied({
+--- a/dist/sandbox/tls-terminate-proxy.js
++++ b/dist/sandbox/tls-terminate-proxy.js
+@@ -10,7 +10,7 @@
+  */
+ import { Agent as HttpsAgent, createServer as createHttpsServer, request as httpsRequest, } from 'node:https';
+ import { connect } from 'node:net';
+-import { checkServerIdentity } from 'node:tls';
++import { checkServerIdentity, connect as tlsConnect } from 'node:tls';
+ import { unlink } from 'node:fs';
+ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+@@ -18,7 +18,7 @@
+ import { decideAndRespond, respondDenied, respondUpstreamError, } from './request-filter.js';
+ import { prepareBodySubstitution, } from './body-substitution.js';
+ import { mintLeafCert, secureContextFor } from './mitm-leaf.js';
+-import { directRequestOptions, formatAuthority, stripHopByHop, } from './parent-proxy.js';
++import { connectViaParentProxy, directRequestOptions, formatAuthority, stripHopByHop, } from './parent-proxy.js';
+ import { sha256Hex } from './aws-sigv4.js';
+ /**
+  * Upper bound on the request body the proxy will buffer to recompute a
+@@ -233,10 +233,28 @@
+         checkServerIdentity: (_host, cert) => checkServerIdentity(target.hostname, cert),
+         ...(target.upstreamCA ? { ca: target.upstreamCA } : {}),
+     });
++    // strict-tls-parent-proxy-v1: retain TLS verification after the parent's CONNECT.
++    if (target.parentProxyUrl) {
++        agent.createConnection = (options, callback) => {
++            connectViaParentProxy(target.parentProxyUrl, target.hostname, target.port).then(
++                socket => {
++                    try {
++                        const secure = tlsConnect({ ...options, socket, servername: target.hostname,
++                            checkServerIdentity: (_host, cert) => checkServerIdentity(target.hostname, cert),
++                            ...(target.upstreamCA ? { ca: target.upstreamCA } : {}) });
++                        callback(null, secure);
++                    } catch (error) { socket.destroy(); callback(error); }
++                }, error => callback(error));
++            return undefined;
++        };
++    }
+     let vetted;
+     return {
+         agent,
+         address() {
++            if (target.parentProxyUrl) {
++                return Promise.resolve({ hostname: target.hostname, port: target.port, servername: target.hostname });
++            }
+             if (!vetted) {
+                 const probe = directRequestOptions(target.hostname, target.port, target.lookup, true);
+                 vetted = probe;
+@@ -459,7 +477,7 @@
+         body.destroy();
+         return;
+     }
+-    // TODO(terminating-tls): honour parentProxy for the upstream leg.
++    // The selected agent owns direct TLS or TLS over the configured parent CONNECT.
+     const upstream = httpsRequest({
+         ...direct,
+         agent: leg.agent,
+--- a/dist/sandbox/tls-terminate-proxy.d.ts
++++ b/dist/sandbox/tls-terminate-proxy.d.ts
+@@ -69,6 +69,8 @@
+      * is read at process start, so tests can't set it from inside the suite).
+      */
+     upstreamCA?: string | Buffer | Array<string | Buffer>;
++    /** Explicit upstream route selected by the same parent-proxy policy as opaque CONNECT. */
++    parentProxyUrl?: URL;
+     /** Upstream-leg name resolution, already bound for this target (see HttpProxyServerOptions.lookupFor). */
+     lookup?: LookupFunction;
+     /**

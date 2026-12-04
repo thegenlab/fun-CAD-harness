@@ -1,4 +1,4 @@
-"""公共执行器的原生物理单元模型；不是46类CAD的替代样本。"""
+"""Native physics unit model of the common executor; not a substitute sample for the 46 classes of CAD."""
 from pathlib import Path
 import json
 import argparse
@@ -30,7 +30,7 @@ def shaft_model():
 
 
 def offcenter_force_model():
-    # 刚体质心被转轴固定，但真实受力点会移动；检查不能误用质心坐标/速度。
+    # The rigid body center of mass is fixed by the pivot, but the real point of force application moves; the check must not misuse the center-of-mass coordinates/velocity.
     system=ch.ChSystemNSC();system.SetGravitationalAcceleration(ch.ChVector3d(0,0,0))
     frame=ch.ChBody();frame.SetFixed(True);system.Add(frame)
     body=ch.ChBody();body.SetMass(1);body.SetInertiaXX(ch.ChVector3d(1,1,1));system.Add(body)
@@ -71,7 +71,7 @@ def main(output):
                    step_s=.001,output=output/kind,required_signals=('output',),sample_times=(.1,.15))
         assert result['status']=='completed'
         assert result['final']['output']>result['release_state']['output']>0
-        # 每步及时提交人工力，释放后不应多施加一小步的旧载荷。
+        # Submit the manual force promptly at every step; after release, no extra step of the old load should be applied.
         assert abs(result['delta_after_release']['output']-.01)<2e-6
         records.append({'kind':kind,'time_s':result['actual_time_s'],'steps':result['steps'],
                         'after_release_motion':result['delta_after_release']['output']})

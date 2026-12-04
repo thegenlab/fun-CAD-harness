@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import time
 import unittest
@@ -11,13 +12,9 @@ from unittest.mock import patch
 from ..mechanism.io import write_json_atomic
 from ..runtime.bounded_subprocess import run_bounded_subprocess
 from ..slim_harness.budget import (
-    MAX_RECOVERY_RETRIES,
-    PROVIDER_BACKOFF_CAP_SECONDS,
-    PROVIDER_RECOVERY_RETRIES,
     ProjectBudget,
     TierConfig,
     provider_needs_external_action,
-    recovery_delay,
 )
 from ..slim_harness.cli import create_project
 from ..slim_harness.physical_parts import (
@@ -215,42 +212,13 @@ class RemainingBudgetGapTests(unittest.TestCase):
         self.assertGreater(snap["unclassified_provider_seconds"],.015)
         self.assertGreater(snap["wall_seconds"]-snap["active_seconds"],.05)
 
-    def test_provider_outages_retry_longer_than_other_failures(self):
-        class Worker:
-            session_id="fixture"
-            def __init__(self,error):self.error,self.calls=error,0
-            def run_turn(self,*args,**kwargs):
-                self.calls+=1
-                return {"status":"provider_error","provider_error":self.error}
-        cases=(
-            # Recorded: Codex CLI 0.162.1 and Claude Code 2.1.296 behind an API gateway.
-            ({"kind":"exit","message":'{"type": "error", "message": "Selected model is at capacity. Please try a different model."}'},
-             PROVIDER_RECOVERY_RETRIES),
-            ({"kind":"exit","message":'{"api_error_status": 403, "result": "Failed to authenticate. API Error: 403 '
-              'insufficient user balance (request id: 01M4TDNX57DWTTZ0DD5MQDP1Q5)"}'},PROVIDER_RECOVERY_RETRIES),
-            ({"kind":"timeout","message":"Codex turn exceeded its time budget."},MAX_RECOVERY_RETRIES),
-            ({"kind":"exit","message":"API Error: 400 invalid model"},0),
-            # Durations and parse positions are not status codes; a local parse error is not an outage.
-            ({"kind":"exit","message":'{"result": "API Error: 400 invalid model", "duration_ms": 15031}'},0),
-            ({"kind":"response","message":"Expecting value: line 1 column 504 (char 503)"},0),
-        )
-        for index,(error,retries) in enumerate(cases):
-            with self.subTest(message=error["message"]):
-                raw=Worker(error)
-                with ProjectBudget(self.project,self.tier) as budget, \
-                        patch(PREFIX+"budget.recovery_delay",return_value=0) as delay:
-                    result=budget.worker(raw).run_turn(self.workspace,"fixture",self.project/f"worker_turns/outage-{index}",1)
-                self.assertEqual((retries+1,retries),(raw.calls,result["recovery_attempts"]))
-                self.assertEqual([PROVIDER_BACKOFF_CAP_SECONDS]*retries,[call.args[1] for call in delay.call_args_list])
-        self.assertEqual((60.0,PROVIDER_BACKOFF_CAP_SECONDS),(recovery_delay(9),recovery_delay(9,PROVIDER_BACKOFF_CAP_SECONDS)))
-
     def test_admission_then_real_child_subprocess(self):
         probe = FakeProbe([4.0])
         admission = wait_for_observed_resources(
             probe, 1.0, max_wait_seconds=0.2, poll_seconds=0.01)
         self.assertEqual("ready", admission["status"])
         result = run_bounded_subprocess(
-            ["C:\\Tools\\miniconda3\\python.exe", "-c", "print('admitted')"],
+            [sys.executable, "-c", "print('admitted')"],
             timeout_seconds=5)
         self.assertEqual(0, result.returncode)
         self.assertIn(b"admitted", result.stdout)

@@ -6,7 +6,6 @@ a completion summary from durable evidence, including interrupted partial work.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
 import json
 import math
 import os
@@ -18,12 +17,15 @@ import threading
 import time
 import uuid
 
+from ..runtime.child_environment import utf8_child_environment
 from ..runtime.system_probe import terminate_process_tree
 from ..mechanism.io import write_json_atomic
 from ..benchmark_sandbox.formal_limits import FORMAL_WORKFLOW_STOP_SECONDS
-from .budget import PROVIDER_BACKOFF_CAP_SECONDS, PROVIDER_RECOVERY_RETRIES, provider_outage, recovery_delay
 from .construction import budget_for,summary
 from .construction_budget import BudgetExhausted
+
+NATURAL_AUTHOR = {"ready", "READY", "needs_revision", "unsupported", "harness_defect"}
+ABNORMAL_AUTHOR = {"provider_error", "HARNESS_ERROR", "INTERRUPTED", "loop_error"}
 
 
 def _owned_stop_reason(project):
@@ -95,29 +97,21 @@ def _active_sandbox(stop_file, workflow_pid, workflow_started_at):
     return record
 
 
-def _wait_for_provider(project, budget, attempt):
-    """Back off outside the work budget; an owned stop ends the wait early."""
-    from ..cold_start.runtime_status import RuntimeHeartbeat
-    delay = recovery_delay(attempt, PROVIDER_BACKOFF_CAP_SECONDS)
-    path = Path(project) / 'workflow.json'
-    state = json.loads(path.read_text(encoding='utf-8'))
-    phase = state.get('phase')
-    state.update(phase='recovery_wait', stop_reason='', recovery_attempt=attempt + 1, recovery_delay_seconds=delay,
-                 recovery_from_phase=phase, updated_at=datetime.now(timezone.utc).isoformat())
-    write_json_atomic(path, state)
-    deadline = time.monotonic() + delay
-    # The heartbeat shows the wait and keeps this runner owning the project.
-    with RuntimeHeartbeat(project, state), budget.activity('provider_wait'):
-        while not _owned_stop_reason(project) and deadline > time.monotonic():
-            time.sleep(min(1., deadline - time.monotonic()))
-        state.pop('recovery_from_phase')
-        state.update(phase=phase, updated_at=datetime.now(timezone.utc).isoformat())
-        write_json_atomic(path, state)
+def abnormal_author_end(result):
+    """A finished worker reply is terminal. Only a crashed or aborted runner continues."""
+    if not result:
+        return True
+    status = result.get("status")
+    if status in NATURAL_AUTHOR:
+        return False
+    if status in ABNORMAL_AUTHOR or result.get("provider_error"):
+        return True
+    return False
 
 
-def execute_project(workspace,project,*,executable='codex',one_revision=False,feedback_mode="full"):
+def execute_project(workspace,project,*,executable=None,one_revision=False,feedback_mode="full"):
     from .cli import resume_project
-    budget=budget_for(project);result={};reason='';outages=0
+    budget=budget_for(project);result={};reason=''
     try:
         with budget.activity('workflow'):
             while True:
@@ -142,13 +136,17 @@ def execute_project(workspace,project,*,executable='codex',one_revision=False,fe
                 if (result.get('needs_external_action')
                         or provider_needs_external_action(result.get('provider_error'))):
                     break
-                # A provider outage resumes the same session after a bounded backoff.
-                if result.get('status')=='provider_error' and provider_outage(result.get('provider_error')):
-                    if outages>=PROVIDER_RECOVERY_RETRIES:break
-                    _wait_for_provider(project,budget,outages);outages+=1
-                    continue
-                outages=0
-                state=json.loads((Path(project)/'workflow.json').read_text())
+                state=json.loads((Path(project)/'workflow.json').read_text(encoding='utf-8'))
+                # ABC: a natural author return ends the arm. Only an abnormal
+                # stop with remaining construction time gets a plain continue.
+                # The existing ledger keeps already-consumed seconds.
+                if state.get('request',{}).get('experiment_arm'):
+                    remaining=budget.snapshot()['remaining_seconds']
+                    if abnormal_author_end(result) and remaining>0:
+                        state['last_construction_feedback']='continue'
+                        write_json_atomic(Path(project)/'workflow.json',state)
+                        continue
+                    break
                 provider=result.get('provider_error',{}).get('kind')
                 retryable=result.get('status') in {
                     'needs_revision','NEEDS_REVISION','unsupported','harness_defect','HARNESS_ERROR'} or (
@@ -173,7 +171,7 @@ def execute_project(workspace,project,*,executable='codex',one_revision=False,fe
                 # Preserve the same author session and evidence; allow a new
                 # strategy while time remains, instead of requiring a human
                 # resume for every incomplete author turn.
-                state=json.loads((Path(project)/'workflow.json').read_text())
+                state=json.loads((Path(project)/'workflow.json').read_text(encoding='utf-8'))
                 from .feedback_ablation import transform_feedback
                 state['last_construction_feedback']=transform_feedback(result,feedback_mode)
                 write_json_atomic(Path(project)/'workflow.json',state)
@@ -190,7 +188,7 @@ def execute_project(workspace,project,*,executable='codex',one_revision=False,fe
     return result
 
 
-def supervise_project(workspace,project,*,executable='codex',one_revision=False,feedback_mode="full"):
+def supervise_project(workspace,project,*,executable=None,one_revision=False,feedback_mode="full"):
     from .workflow import assert_inactive
     project=Path(project).resolve();workspace=Path(workspace).resolve();assert_inactive(project)
     budget=budget_for(project)
@@ -205,7 +203,9 @@ def supervise_project(workspace,project,*,executable='codex',one_revision=False,
     stop_file=project/('sandbox-stop-'+uuid.uuid4().hex+'.json')
     env['CADHARNESS_SANDBOX_STOP_FILE']=str(stop_file)
     command=[sys.executable,'-m','simulation_ready_cad_workflow.validation_pipeline.slim_harness',
-        '--workspace',str(workspace),'--codex',executable,'_construction-execute','--project',project.name]
+        '--workspace',str(workspace)]
+    if executable:command.extend(['--codex',executable])
+    command.extend(['_construction-execute','--project',project.name])
     if one_revision:command.append('--one-revision')
     if feedback_mode and feedback_mode!="full":command.extend(['--feedback-mode',feedback_mode])
     log=project/f'construction-supervisor-{time.time_ns()}.log'
@@ -217,7 +217,7 @@ def supervise_project(workspace,project,*,executable='codex',one_revision=False,
     with _supervisor_stop_signals() as signal_stop, log.open('w',encoding='utf-8') as stream:
         try:
             with budget.activity('workflow_supervisor') as active:
-                process=subprocess.Popen(command,cwd=code_root,env=env,stdout=stream,stderr=subprocess.STDOUT,start_new_session=os.name!='nt')
+                process=subprocess.Popen(command,cwd=code_root,env=utf8_child_environment(env),stdout=stream,stderr=subprocess.STDOUT,start_new_session=os.name!='nt')
                 workflow_started_at=_process_started_at(process.pid)
                 write_json_atomic(project/'construction_supervisor.json',{'pid':process.pid,'status':'running','log':str(log),
                     'workflow_started_at_epoch':workflow_started_at,'sandbox_stop_file':str(stop_file)})
@@ -278,16 +278,16 @@ def supervise_project(workspace,project,*,executable='codex',one_revision=False,
         'cleanup_accounting':'Supervisor activity ends before cleanup; other owned workflow activities retain the existing union-ledger charging until they stop'}
     write_json_atomic(project/'construction_supervisor.json',record)
     if stop_reason:
-        state=json.loads((project/'workflow.json').read_text())
+        state=json.loads((project/'workflow.json').read_text(encoding='utf-8'))
         phase='budget_exhausted' if stop_reason=='budget_exhausted' else 'stopped'
         state.update(phase=phase,stop_reason=stop_reason,complete_instance_pass=False,active_turn={})
         write_json_atomic(project/'workflow.json',state)
         heartbeat=project/'workflow_runtime.json'
         if heartbeat.exists():
-            state=json.loads(heartbeat.read_text());state.update(status='stopped',phase=phase,stop_reason=stop_reason)
+            state=json.loads(heartbeat.read_text(encoding='utf-8'));state.update(status='stopped',phase=phase,stop_reason=stop_reason)
             write_json_atomic(heartbeat,state)
     result_path=project/'construction_result.json'
-    result=json.loads(result_path.read_text()) if result_path.exists() else {'status':'INTERRUPTED','issues':['Inspect supervisor log']}
+    result=json.loads(result_path.read_text(encoding='utf-8')) if result_path.exists() else {'status':'INTERRUPTED','issues':['Inspect supervisor log']}
     if stop_reason=='operator_stop':
         result=_stopped_result(project,stop_reason,result)
         write_json_atomic(result_path,result)
@@ -297,7 +297,7 @@ def supervise_project(workspace,project,*,executable='codex',one_revision=False,
         try:
             from .motion_preview import ensure_final_motion
             from .workflow import CHRONO_PYTHON
-            request=json.loads((project/'workflow.json').read_text()).get('request') or {}
+            request=json.loads((project/'workflow.json').read_text(encoding='utf-8')).get('request') or {}
             ensure_final_motion(workspace,project,chrono_python=request.get('chrono_python') or CHRONO_PYTHON)
         except (Exception,KeyboardInterrupt) as exc:
             write_json_atomic(project/'final-motion.json',{'schema_version':'slim_final_motion_v1','status':'error',

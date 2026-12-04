@@ -57,7 +57,7 @@ class ExternalAuthorDashboardTests(unittest.TestCase):
             write_json_atomic(project/'template-progress.json',{'attempt':str(attempt),
                 'plan':{'trials':[{'id':'light','duration_s':2},{'id':'heavy','duration_s':2}]},
                 'tests':[{'test_id':'light','execution_status':'completed','physical_pass':False}]})
-            state={'schema_version':'slim_harness_workflow_v1','request':{'mode':'free'},'revision':1,'phase':'physics','active_test':'heavy'}
+            state={'schema_version':'slim_harness_workflow_v1','request':{'mode':'benchmark'},'revision':1,'phase':'physics','active_test':'heavy'}
             result=_slim_test_progress(project,state,True)
             self.assertEqual(result['total'],2);self.assertEqual(result['returned'],1)
             self.assertEqual(result['tests'][1]['execution_status'],'running')

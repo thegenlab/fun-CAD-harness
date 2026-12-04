@@ -15,16 +15,45 @@ parameters and operations. Simulation feedback then drives mechanical/template
 revision and reviewer-maintained binding updates. The constructor may author
 the template but must not review it or fill its own instance binding.
 Select `create --mode free` to invoke that initial template-review/fill sequence.
+
+FunCADBench protocol binding: `create --binding fresh` (benchmark and custom modes)
+makes the reviewer the constructor's own model with the same reasoning effort, in a
+new session. One binding then has 40 minutes in all, both fillings included, and
+that limit is final.
 The older direct-scene entrypoint's lack of initial review does not apply to
 this explicitly selected template mode.
 
-The constructor owns tradeoffs between mechanical design, permitted
-flexible/equivalent models and task difficulty, and may request simpler
-concrete test parameters through `template_adjustment.json`; the Harness review
-agent implements those binding changes and records their basis, and its advice
-is not a veto. The original prompt, check meaning and explicit user
-restrictions are preserved, the actual tested target is reported, and program
-physics remains authoritative.
+Benchmark construction has a different test-ownership contract: freeze the
+initial construction prompt and required task types; the construction agent
+builds the machine; the Harness review agent fills the family template with
+actual bodies, normal operations and sourced parameters; simulate; return
+feedback for mechanical revision; the review agent rebinds the updated design.
+The construction agent must not fill or update its own test binding. It does
+own tradeoffs between mechanical design, permitted flexible/equivalent models
+and task difficulty, and may request simpler concrete test parameters. The
+Harness review agent implements those binding changes and records their basis;
+its advice is not a veto. Preserve the original prompt, required task types,
+check meaning and explicit user restrictions, while reporting changed difficulty
+parameters and the actual tested target. Program physics remains authoritative.
+Benchmark and custom modes need the FunCADBench template data
+(`benchmark_templates/families`, `requirements` and `prompts`), which is distributed separately.
+Select `create --mode benchmark --template BM25` (or another existing family).
+The family prompt catalog
+supplies the approved English construction input verbatim. `prompt BM25` prints
+the complete input without starting a run. Benchmark creation does not require
+`--task` or `--brief`; if supplied, the text must match the registered input.
+The initial worker request starts with that full input, followed by separate
+Harness instructions. The project saves the prompt text and catalog version,
+so resume does not silently adopt later catalog edits. Custom mode defaults to
+the registered input but permits an explicit task replacement, recorded beside
+the original. Free creation continues to require its own task.
+This startup rule does not freeze runtime difficulty: worker-requested parameter
+changes continue through `template_adjustment.json` and reviewer-maintained
+bindings, preserving the original task and the adjustment history.
+`--mode custom --template BM25 --custom-config changes.json` makes experiment-local
+template/settings changes. The existing author/revise loop schedules review,
+fill and the existing native template executor. The old concrete-test JSON
+interface below remains separate.
 
 ## Run
 
@@ -35,11 +64,11 @@ the Harness does not limit it to the CAD generator used by these pilots.
 
 ```bash
 python -m simulation_ready_cad_workflow.validation_pipeline.slim_harness create --mode free --project my_machine --task task.md
-python -m simulation_ready_cad_workflow.validation_pipeline.slim_harness submit path/to/scene.json --mode free --project submitted_machine --task task.md
+python -m simulation_ready_cad_workflow.validation_pipeline.slim_harness submit path/to/scene.json --mode benchmark --template BM25 --project submitted_machine --task task.md
 python -m simulation_ready_cad_workflow.validation_pipeline.slim_harness resume my_machine
 ```
 
-New ordinary CLI `create` / `submit` tasks default to the existing **high** tier: up to 5 test tasks and 20 physical parts, with the tier's recommended active work time and per-simulation cap (`budget.recommended_limits`: 3 hours and 300 seconds, unless the distribution's `execution_profile.py` recommends other values; `--budget-hours` and `--simulation-timeout` override them). Explicit `--tier` overrides it; `resume` retains the saved tier. Default high `create` now uses supervised construction with one activity-union clock for authors, CAD and audit; simulation wall time is not charged. Old projects and explicit light/medium routes retain their saved behavior. `submit` remains a one-revision evaluation unless `--construction` is requested. Construction authors share the remaining project time, minus dynamically reserved first-test time, without an additional 1800-second turn ceiling.
+New ordinary CLI `create` / `submit` tasks default to the existing **high** tier: up to 5 test tasks and 20 physical parts, with the tier's recommended active work time and per-simulation cap (`budget.recommended_limits`: 3 hours and 300 seconds, unless the distribution's `execution_profile.py` recommends other values; `--budget-hours` and `--simulation-timeout` override them). Explicit `--tier` overrides it; `resume` retains the saved tier. Default high `create` now uses supervised construction with one activity-union clock for authors, CAD, physics and audit. Old projects and explicit light/medium routes retain their saved behavior. `submit` remains a one-revision evaluation unless `--construction` is requested. Construction authors share the remaining project time, minus dynamically reserved first-test time, without an additional 1800-second turn ceiling.
 
 New Codex projects default to author `gpt-6-astra` with `high` reasoning. Cursor
 keeps its existing default author model and reasoning metadata; no unsupported
@@ -119,9 +148,10 @@ omit `scene.tests`, which the program supplies. Changed test definitions require
 a new experiment. Frozen tests are not a PASS: physical execution, source checks
 and the other program gates remain required.
 This is the Slim declarative test format, not the earlier native runner's executable `experiment.py`.
-Its fixed body/joint references are specific to this interface. The
-free-creation template loop described above instead has the reviewer fill the
-design-specific references.
+Its fixed body/joint references are specific to this interface. They are not a
+rule that every generated machine in a family must share those identifiers.
+The family-template construction loop described above instead fills the
+design-specific references under the fixed task rules.
 
 ## Delivery
 
@@ -134,7 +164,7 @@ read from STEP; `units` applies to JSON coordinates and unitless mesh files.
   `solid_1`, `solid_2`, ... in source import order; omit to use the whole file.
   Every source solid belongs to exactly one body. One STEP file per body is
   also accepted. Meshes must be closed solids. The program derives center of
-  mass and inertia; density defaults to 7800 kg/m鲁. Fixed bodies represent
+  mass and inertia; density defaults to 7800 kg/m^3. Fixed bodies represent
   an explicitly declared external mounting or workbench with a stated basis.
 * `joints`: `{id, type, body_a, body_b, anchor, axis, region_a, region_b}`.
   Native helpers currently implement `revolute`, `prismatic`, `spherical`,
@@ -146,8 +176,8 @@ read from STEP; `units` applies to JSON coordinates and unitless mesh files.
   to overlap (including a 0.05 mm numerical gap), the native link and its motor
   are disabled before the next step. A disabled broken joint stays released.
   Use short regions for a bearing and finite rail-length regions for a slider.
-  Optional nonnegative `damping` is passive viscous damping in N路m路s/rad
-  (revolute) or N路s/m (prismatic), active only inside the connection region.
+  Optional nonnegative `damping` is passive viscous damping in N*m*s/rad
+  (revolute) or N*s/m (prismatic), active only inside the connection region.
 * `tests`: scenarios described below. `gravity_m_s2` defaults to `[0,-9.81,0]`.
   All dynamics use SI internally. Materials are provided by the Harness:
   friction 0.3, restitution 0, with the exact settings recorded in the trace.
@@ -312,7 +342,7 @@ effort is recorded at 28.001 s for a 1 ms step.
 An input drives one declared joint with finite effort:
 `{joint, mode: "speed"|"effort"|"position", value, max_effort, gain?, damping?,
 start_s?, end_s?}`. Speed and position are rad/s and rad for revolute joints,
-m/s and m for prismatic joints; effort is N路m or N. Speed/position controls are
+m/s and m for prismatic joints; effort is N*m or N. Speed/position controls are
 bounded force controllers, not prescribed output trajectories. Only intended
 inputs may be driven. Optional `wave` is `{amplitude, frequency_hz, offset?}`
 and replaces `value` by an SI sinusoid. Loads are
@@ -391,6 +421,8 @@ and documentation including local HTML images.
 python -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.print_delivery --project <project> --design <revision-design> --request <supervisor-request.json> --out <new-evidence-directory> --cad-python "$SIMREADY_CAD_PYTHON" --register
 ```
 
+In PowerShell, pass `--cad-python "$env:SIMREADY_CAD_PYTHON"`.
+
 The bounded worker rebuilds the delivered modeling source, opens original and
 rebuilt STEP/STL geometry, and checks instance correspondence, connected parts,
 print envelopes, layout spacing, and current GLB/layout exports. Tessellation
@@ -411,7 +443,7 @@ registration are retained unchanged.
 Original-shape motion replay can show each joint's two body-attached capsule
 regions, recorded world-space reaction forces/torques, contact wrenches and
 applied loads. The viewer provides separate region, heatmap and force-path
-switches, a joint selector, and separate N / N路m heat scales. These are finite
+switches, a joint selector, and separate N / N*m heat scales. These are finite
 activation regions for ideal rigid-body constraints, not elastic material.
 Heat shows relative recorded load strength; connecting lines explain which
 force application points belong to the same rigid body, not internal stress.

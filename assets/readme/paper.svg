@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="82" height="30" viewBox="0 0 82 30" role="img" aria-label="Paper">
+  <rect x="0.5" y="0.5" width="81" height="29" rx="8" fill="#102024" stroke="#2a3f45"/>
+  <g transform="translate(11 7)" fill="none" stroke="#f0b96d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5.4L12.4 5v9.2H4z"/><path d="M9.2 1.9V5.2h3.1M6 8.2h4.4M6 10.9h4.4"/></g>
+  <text x="34" y="19.6" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif" font-size="13" font-weight="600" textLength="35" lengthAdjust="spacingAndGlyphs">Paper</text>
+</svg>

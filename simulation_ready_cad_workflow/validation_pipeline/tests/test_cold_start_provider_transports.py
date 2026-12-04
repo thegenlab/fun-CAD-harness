@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from ..cold_start import provider_transport as transport
 from ..cold_start.provider_workers import CodexAppWorker, KimiCliWorker
 from ..cold_start.worker import RESPONSE_SCHEMA
+from ..slim_harness import host_mode
 from ..cold_start.worker_factory import create_worker, default_worker_executable
 
 
@@ -46,6 +47,7 @@ class ProviderTransportTests(unittest.TestCase):
             {"method": "turn/completed", "params": {"threadId": "owned-thread", "turn": {"id": "turn-1", "status": "completed"}}},
         ]
 
+    @patch.object(host_mode, "native_windows", lambda: False)
     def test_factory_preserves_routes_and_effective_kimi_effort(self):
         self.assertIsInstance(create_worker("codex_app"), CodexAppWorker)
         kimi = create_worker("kimi_cli", reasoning_effort="max")
@@ -125,7 +127,8 @@ class ProviderTransportTests(unittest.TestCase):
                 "usage_source": "codex_app_new_thread_total"}) + "\n")
             return Mock(returncode=0, stdin=None, poll=Mock(return_value=0))
         worker = CodexAppWorker()
-        with patch("subprocess.Popen", side_effect=success):
+        with patch("subprocess.Popen", side_effect=success), \
+                patch("simulation_ready_cad_workflow.validation_pipeline.cold_start.cursor_worker.ProcessContainment"):
             result = worker.run_turn(self.root, "fresh", self.root / "fresh", 2, fresh=True)
         self.assertEqual(result["usage"], {"input_tokens": 20662, "output_tokens": 29})
         self.assertEqual(result["usage_source"], "codex_app_new_thread_total")
@@ -196,7 +199,8 @@ class ProviderTransportTests(unittest.TestCase):
             kwargs["stdout"].write(json.dumps({"type": "result", "is_error": False, "session_id": "review",
                                                "result": json.dumps(ANSWER)}) + "\n")
             return Mock(returncode=0, stdin=None, poll=Mock(return_value=0))
-        with patch("subprocess.Popen", side_effect=success):
+        with patch("subprocess.Popen", side_effect=success), \
+                patch("simulation_ready_cad_workflow.validation_pipeline.cold_start.cursor_worker.ProcessContainment"):
             result = worker.run_turn(self.root, "review", self.root / "review", 2, readonly=True)
         request = json.loads((self.root / "review" / "provider-request.json").read_text(encoding="utf-8"))
         self.assertIsNone(request["session_id"])

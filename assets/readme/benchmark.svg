@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="134" height="30" viewBox="0 0 134 30" role="img" aria-label="FunCADBench">
+  <rect x="0.5" y="0.5" width="133" height="29" rx="8" fill="#102024" stroke="#2a3f45"/>
+  <g transform="translate(11 7)" fill="none" stroke="#f28b6d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="12" height="12" rx="2.2"/><path d="M4.8 8.2l2.1 2.1 4.3-4.6"/></g>
+  <text x="34" y="19.6" fill="#f5f4f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif" font-size="13" font-weight="600" textLength="87" lengthAdjust="spacingAndGlyphs">FunCADBench</text>
+</svg>

@@ -40,7 +40,7 @@ class ConstructionAdvisoryTests(unittest.TestCase):
 
     def test_note_is_bounded_advisory_and_prompt_preserves_policy(self):
         initialize_budget(self.project)
-        text = '先检查被动传动。' * 1000
+        text = 'First check the passive transmission.' * 1000
         self.notes.write_text(text, encoding='utf-8')
         value = review_notes(self.project)
         self.assertEqual(4000, len(value['text']))
@@ -92,7 +92,7 @@ class ConstructionAdvisoryTests(unittest.TestCase):
                                     (['--max-geometry-units', '512', '--max-geometry-units-per-body', '32'], (512, 32))):
             with patch(PREFIX + 'cli.start', return_value={'status': 'RUNNING'}) as start:
                 with patch('builtins.print'):
-                    code = main(['--workspace', str(self.workspace), 'create', '--project', 'example',
+                    code = main(['--workspace', str(self.workspace), 'create', '--mode', 'free', '--project', 'example',
                                  '--brief', 'A folding fixture', *overrides])
             self.assertEqual(0, code)
             config = start.call_args.kwargs['budget_config']

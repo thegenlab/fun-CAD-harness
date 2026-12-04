@@ -368,14 +368,14 @@ class TestSummaryDurability(unittest.TestCase):
             tier=tier, tracker=tracker,
             completed_tests=[],
             pending_tests=[],
-            issues=["超时 — simulation timed out", "エラー: memory exceeded"],
-            evidence_paths=["/path/目录/evidence.json"],
-            blockers=["内存不足"],
+            issues=["timeout - simulation timed out", "エラー: memory exceeded"],
+            evidence_paths=["/path/Contents/evidence.json"],
+            blockers=["out of memory"],
         )
         encoded = json.dumps(summary, ensure_ascii=False)
         decoded = json.loads(encoded)
-        self.assertIn("超时", decoded["issues"][0])
-        self.assertIn("目录", decoded["evidence_paths"][0])
+        self.assertIn("Timed out", decoded["issues"][0])
+        self.assertIn("Contents", decoded["evidence_paths"][0])
 
     def test_summary_with_very_long_pending_list(self):
         """Summary handles large numbers of pending tests."""

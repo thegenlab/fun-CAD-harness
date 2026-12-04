@@ -1,4 +1,4 @@
-"""方向观测的倾斜转轴/归一化/无定义状态；不模拟车辆。"""
+"""Tilted rotation axis/normalization/undefined state of direction observation; does not simulate a vehicle."""
 
 import math
 import unittest

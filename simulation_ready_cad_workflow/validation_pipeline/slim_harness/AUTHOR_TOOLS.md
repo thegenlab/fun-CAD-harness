@@ -13,7 +13,8 @@ or open other project folders under `.runtime_runs/projects/`, and do not read
 another machine's `model.py`, `scene.json`, construction plan, or `design/`.
 
 Run from the repository with the CAD environment's Python. The examples below use
-`python` as shorthand for that interpreter (`$SIMREADY_CAD_PYTHON` when it is set).
+`python` as shorthand for that interpreter when `SIMREADY_CAD_PYTHON` is set.
+In PowerShell, invoke it with `& $env:SIMREADY_CAD_PYTHON`.
 Put global `--workspace` before the command when running from a design directory.
 
 ```text

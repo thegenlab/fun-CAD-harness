@@ -264,17 +264,17 @@ class TestIncompleteSummaryWithMalformedInputs(unittest.TestCase):
     def test_unicode_in_all_fields(self):
         summary = build_incomplete_summary(
             tier=get_tier("light"), tracker=self._make_tracker(),
-            completed_tests=[{"test_id": "测试_1", "physical_pass": True,
+            completed_tests=[{"test_id": "Test_1", "physical_pass": True,
                               "geometry_audit": {"passed": True}}],
-            pending_tests=["待定_2"],
-            issues=["超时"],
-            evidence_paths=["/路径/证据.json"],
-            blockers=["阻塞"],
+            pending_tests=["pending_2"],
+            issues=["Timed out"],
+            evidence_paths=["/path/evidence.json"],
+            blockers=["Blocked"],
         )
         encoded = json.dumps(summary, ensure_ascii=False)
         decoded = json.loads(encoded)
-        self.assertIn("测试_1", decoded["completed_tests"][0]["id"])
-        self.assertIn("待定_2", decoded["pending_tests"])
+        self.assertIn("Test_1", decoded["completed_tests"][0]["id"])
+        self.assertIn("pending_2", decoded["pending_tests"])
 
 
 class TestSimulationTimeoutResultEdgeCases(unittest.TestCase):

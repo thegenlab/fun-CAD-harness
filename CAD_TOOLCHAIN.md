@@ -14,11 +14,20 @@ native libraries and must not share one Python):
 | CAD, geometry, STEP export, previews | `SIMREADY_CAD_PYTHON` | build123d 0.10, OCP 7.8, trimesh, coacd, python-fcl, scipy |
 | Physics | `SIMREADY_PYCHRONO_EXECUTABLE` | PyChrono 10 |
 
-The harness exports both variables to every agent turn. Use them directly:
+The harness exports both variables to every agent turn. Use the CAD interpreter directly.
+
+Linux and WSL2 (Bash)
 
 ```bash
 "$SIMREADY_CAD_PYTHON" model.py            # build CAD with build123d
 "$SIMREADY_CAD_PYTHON" -c "import build123d, OCP; print('ok')"
+```
+
+Native Windows (PowerShell)
+
+```powershell
+& $env:SIMREADY_CAD_PYTHON model.py
+& $env:SIMREADY_CAD_PYTHON -c "import build123d, OCP; print('ok')"
 ```
 
 On Linux the CAD environment's `lib` directory is on `LD_LIBRARY_PATH`
@@ -30,14 +39,27 @@ is not part of a CAD task.
 
 Use the harness author tools instead of ad-hoc scripts; they run under the same
 limits as the final evaluation (see
-`simulation_ready_cad_workflow/validation_pipeline/slim_harness/AUTHOR_TOOLS.md`):
+`simulation_ready_cad_workflow/validation_pipeline/slim_harness/AUTHOR_TOOLS.md`). Replace `<repository root>` with the checkout path
+and `loaded_motion` with the test ID from the scene.
+
+Linux and WSL2 (Bash)
 
 ```bash
-H="$SIMREADY_CAD_PYTHON -m simulation_ready_cad_workflow.validation_pipeline.slim_harness --workspace <repository root>"
-$H build model.py
-$H preview scene.json
-$H check scene.json
-$H simulate scene.json --test <id>
+harness=("$SIMREADY_CAD_PYTHON" -m simulation_ready_cad_workflow.validation_pipeline.slim_harness --workspace '<repository root>')
+"${harness[@]}" build model.py
+"${harness[@]}" preview scene.json
+"${harness[@]}" check scene.json
+"${harness[@]}" simulate scene.json --test loaded_motion
+```
+
+Native Windows (PowerShell)
+
+```powershell
+$harnessArgs = @('-m', 'simulation_ready_cad_workflow.validation_pipeline.slim_harness', '--workspace', '<repository root>')
+& $env:SIMREADY_CAD_PYTHON @harnessArgs build model.py
+& $env:SIMREADY_CAD_PYTHON @harnessArgs preview scene.json
+& $env:SIMREADY_CAD_PYTHON @harnessArgs check scene.json
+& $env:SIMREADY_CAD_PYTHON @harnessArgs simulate scene.json --test loaded_motion
 ```
 
 ## Rendering

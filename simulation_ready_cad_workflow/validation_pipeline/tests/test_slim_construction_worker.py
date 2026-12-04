@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import Mock,patch
 
 from ..slim_harness.construction_budget import ProjectBudget,initialize_budget
-from ..slim_harness.construction_worker import _simulation_command, communicate_budgeted, shell_execution_events
+from ..slim_harness.construction_worker import communicate_budgeted, shell_execution_event
 
 
 PREFIX='simulation_ready_cad_workflow.validation_pipeline.slim_harness.'
@@ -81,8 +81,8 @@ class ConstructionWorkerExclusionTests(unittest.TestCase):
 
     def test_cursor_shell_installs_are_excluded_until_completion(self):
         self.assertEqual(
-            [('started','install-a','uv pip install fixture-package')],
-            shell_execution_events({
+            ('started','install-a','uv pip install fixture-package'),
+            shell_execution_event({
                 'type':'tool_call','subtype':'started','call_id':'install-a',
                 'tool_call':{'shellToolCall':{'args':{'command':'uv pip install fixture-package'}}},
             }),
@@ -110,97 +110,6 @@ class ConstructionWorkerExclusionTests(unittest.TestCase):
         self.assertEqual(snapshot['excluded_seconds'],10)
         self.assertEqual(snapshot['active_seconds'],4)
         self.assertFalse(snapshot['paused'])
-
-    def test_simulation_shell_command_is_excluded_only_until_completion(self):
-        command=('PYTHONPATH=/repo python -X utf8 -m '
-                 'simulation_ready_cad_workflow.validation_pipeline.slim_harness '
-                 '--workspace /repo simulate scene.json --test move')
-        _append(self.events,{'type':'item.started','item':{'id':'sim-a','type':'command_execution','command':command}})
-        process=Mock(args=['fixture']);calls=[]
-        def communicate(**kwargs):
-            calls.append(kwargs)
-            if len(calls)==1:
-                self.now+=10
-                _append(self.events,{'type':'item.completed','item':{'id':'sim-a','type':'command_execution','command':command}})
-                raise subprocess.TimeoutExpired(process.args,.5)
-            self.now+=4
-            return b'',b''
-        process.communicate.side_effect=communicate
-        communicate_budgeted(process,'prompt',100,self.project,self.events)
-        snapshot=self.budget.snapshot()
-        self.assertEqual(snapshot['excluded_by_reason'],{'simulation_wait':10})
-        self.assertEqual(snapshot['active_seconds'],4)
-        self.assertEqual(snapshot['active_sessions'],0)
-
-    def test_claude_shell_events_bound_a_simulation_exclusion(self):
-        command=('python -m '
-                 'simulation_ready_cad_workflow.validation_pipeline.slim_harness.runtime '
-                 'runs/r01/request.json')
-        started={'type':'assistant','message':{'content':[
-            {'type':'text','text':'Running the development simulation.'},
-            {'type':'tool_use','id':'toolu_sim','name':'Bash','input':{'command':command}}]}}
-        self.assertEqual([('started','toolu_sim',command)],shell_execution_events(started))
-        self.assertEqual([],shell_execution_events({'type':'assistant','message':{'content':[
-            {'type':'tool_use','id':'toolu_read','name':'Read','input':{'file_path':'/x'}}]}}))
-        _append(self.events,started)
-        process=Mock(args=['fixture']);calls=[]
-        def communicate(**kwargs):
-            calls.append(kwargs)
-            if len(calls)==1:
-                self.now+=10
-                _append(self.events,{'type':'user','message':{'content':[
-                    {'type':'tool_result','tool_use_id':'toolu_sim','content':'done'}]}})
-                raise subprocess.TimeoutExpired(process.args,.5)
-            self.now+=4
-            return b'',b''
-        process.communicate.side_effect=communicate
-        communicate_budgeted(process,'prompt',100,self.project,self.events)
-        snapshot=self.budget.snapshot()
-        self.assertEqual(snapshot['excluded_by_reason'],{'simulation_wait':10})
-        self.assertEqual(snapshot['active_seconds'],4)
-
-    def test_batched_claude_tool_results_close_their_shell_exclusions(self):
-        command=('python -m '
-                 'simulation_ready_cad_workflow.validation_pipeline.slim_harness '
-                 '--workspace /w simulate scene.json')
-        _append(self.events,{'type':'assistant','message':{'content':[
-            {'type':'tool_use','id':'toolu_read','name':'Read','input':{'file_path':'/x'}},
-            {'type':'tool_use','id':'toolu_sim','name':'Bash','input':{'command':command}},
-            {'type':'tool_use','id':'toolu_install','name':'Bash','input':{'command':'uv pip install fixture-package'}}]}})
-        process=Mock(args=['fixture']);calls=[]
-        def communicate(**kwargs):
-            calls.append(kwargs)
-            if len(calls)==1:
-                self.now+=10
-                _append(self.events,{'type':'user','message':{'content':[
-                    {'type':'tool_result','tool_use_id':'toolu_read','content':'file'},
-                    {'type':'tool_result','tool_use_id':'toolu_sim','content':'done'},
-                    {'type':'tool_result','tool_use_id':'toolu_install','content':'installed'}]}})
-                raise subprocess.TimeoutExpired(process.args,.5)
-            self.now+=30
-            return b'',b''
-        process.communicate.side_effect=communicate
-        communicate_budgeted(process,'prompt',100,self.project,self.events)
-        snapshot=self.budget.snapshot()
-        # Both exclusions closed with their shell calls; the overlap is counted
-        # once, under the alphabetically first reason.
-        self.assertEqual(snapshot['excluded_seconds'],10)
-        self.assertEqual(snapshot['active_seconds'],30)
-        self.assertEqual(snapshot['active_sessions'],0)
-
-    def test_simulation_command_detection(self):
-        module='simulation_ready_cad_workflow.validation_pipeline.slim_harness'
-        self.assertTrue(_simulation_command(f'python -m {module} simulate scene.json'))
-        self.assertTrue(_simulation_command(f'PYTHONPATH=/x python -X utf8 -m {module} --workspace /w probe scene.json --test a'))
-        self.assertTrue(_simulation_command(f'python -m {module} --author-visual-policy=full simulate scene.json'))
-        self.assertTrue(_simulation_command(f'python -m {module}.runtime runs/r01/request.json'))
-        self.assertTrue(_simulation_command(f'python -m {module}.runtime r.json && echo done'))
-        self.assertFalse(_simulation_command(f'python -m {module} budget status --project p'))
-        self.assertFalse(_simulation_command(f'python -m {module} create --project p --brief "simulate a latch"'))
-        self.assertFalse(_simulation_command(f'python -m {module} submit scene.json --project p'))
-        self.assertFalse(_simulation_command(f'python -m {module}_extra simulate scene.json'))
-        self.assertFalse(_simulation_command('python scene.py'))
-        self.assertFalse(_simulation_command(None))
 
     def test_manual_pause_started_during_auto_install_is_not_resumed_by_completion(self):
         _append(self.events,_event('install'))

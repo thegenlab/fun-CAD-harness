@@ -8021,6 +8021,7 @@ def group_runs_by_project(
         projects.append(
             {
                 "id": project_id,
+                "unsandboxed": (default.get("live_workflow") or {}).get("unsandboxed", False),
                 "title": str((default.get("live_workflow") or {}).get("title") or ""),
                 "label": str(
                     default.get("package_id")

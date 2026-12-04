@@ -1,7 +1,7 @@
-"""真实 CAD 的公共准备与原生装载；不包含任何时间推进或功能通过判断。
+"""Common preparation and native loading of the real CAD; contains no time stepping or functional pass judgment.
 
-prepare 使用既有 OCCT/几何编译器，build_native 只构造原机构并接回源内部更新。
-package 的 contact 声明不会被升级成理想运动副。未知物理字段必须报错。
+prepare Uses the existing OCCT/geometry compiler, and build_native only constructs the original mechanism and reconnects the source internal updates.
+package contact declarations will not be upgraded into ideal joints. Unknown physics fields must raise errors.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Any
 
 
 class SourcePhysicsError(ValueError):
-    """源数据缺失或当前公共构造器尚未实现；不返回削减后的可运行模型。"""
+    """Source data is missing or the current common constructor has not yet implemented it; a reduced runnable model is not returned."""
 
 
 def _read(path):
@@ -53,7 +53,7 @@ def _positive(value, label):
 
 
 def _scene_physics(scene):
-    # 顶层载荷、FE、私有回调等若被忽略会改变机械，故只接受已实现的数据字段。
+    # If top-level loads, FE, private callbacks and so on were ignored, the mechanism would change, so only implemented data fields are accepted.
     _known(
         scene,
         {
@@ -78,8 +78,8 @@ def _scene_physics(scene):
             "review_requests",
             "rotor_pair_coverage",
             "source_landmarks_mm",
-            "design_notes",  # 已观察的范围/内力索引说明；本构仍从原source_laws安装。
-            "assembly_pose",  # 已观察的作者装配说明；不用于设置原生位姿。
+            "design_notes",  # Description of the observed range / internal force indices; the constitutive law is still installed from the original source_laws.
+            "assembly_pose",  # Description of the observed author assembly; not used to set native poses.
         },
         "scene",
     )
@@ -113,14 +113,14 @@ def _scene_physics(scene):
                 "damping",
                 "support",
                 "description",
-                "note",  # BM62已观察的关节文字说明；仅保留，不执行或改变位姿。
+                "note",  # BM62 Observed joint text description; only retained, and it neither executes nor changes poses.
             },
             "joint " + j["id"],
         )
 
 
 def _combine_groups(geometry, parts, groups, grounded, output):
-    """把同一源刚性组的全部实体合并，逐件密度和完整平行轴惯量不丢失。"""
+    """Merges all solids of the same source rigid group, so per-part density and the full parallel-axis inertia are not lost."""
     import numpy as np
     import trimesh
     from simulation_ready_cad_workflow.validation_pipeline.slim_harness.geometry import (
@@ -250,7 +250,7 @@ def _package_scene(
             "normalized_source_family_spec": normalized,
         }
         family_specs[matching[0]] = normalized
-    # 已知源本构由legacy_source_laws显式恢复，未知类型仍拒绝而非丢掉。
+    # Known source constitutive laws are explicitly restored by legacy_source_laws; unknown types are still rejected rather than dropped.
     has_detent_law = any(
         x.get("latch_press_joint", {}).get("spring_stiffness_n_m")
         for x in family_specs.values()
@@ -299,7 +299,7 @@ def _package_scene(
         raise SourcePhysicsError(
             "UNSUPPORTED_CONTRACT_UNITS: expected explicit m/kg/rad"
         )
-    # 不能忽略藏在包顶层的额外物理模型；常规索引/生成源/测试文件由原样快照保存。
+    # Extra physics models hidden at the top level of the package cannot be ignored; regular index / generated source / test files are saved as verbatim snapshots.
     for key in (
         "physics",
         "springs",
@@ -416,7 +416,7 @@ def _package_scene(
         kind = connection["connection_type"]
         interpretation = interpretations.get(connection["connection_id"])
         if interpretation is not None:
-            # 仅明确批准的单连接诊断解释；不改变原contract，不推断弹簧/理想运动副。
+            # Diagnostic interpretation of explicitly approved single connections only; the original contract is not changed, and no spring / ideal joint is inferred.
             if (
                 interpretation.get("mode") != "source_geometry_contact"
                 or interpretation.get("authorized_by") != "main_agent"
@@ -467,7 +467,7 @@ def _package_scene(
         if has_nail_law and kind == "revolute":
             continue
         if has_detent_law and kind in ("prismatic", "spring_return_prismatic"):
-            continue  # 原两有限bushing由已知detent源builder恢复，不改成理想副。
+            continue  # The original two finite bushings are restored by the known detent source builder, and are not changed into ideal joints.
         if kind in (
             "contact",
             "plain_revolute_contact",
@@ -483,7 +483,7 @@ def _package_scene(
             "one_way_face_clutch",
             "one_way_pawls",
         ):
-            pass  # 原实体接触负责全部自由度限制，绝不补理想轴承/止挡。
+            pass  # The original solid contacts are responsible for all degree-of-freedom limits, and ideal bearings / stops are never added.
         elif kind == "fixed":
             legacy_fixed.append(connection)
         else:
@@ -573,7 +573,7 @@ def prepare(
     source_geometry_evidence=None,
     source_fixture=None,
 ):
-    """只在全新 output 中写几何和 prepared.json，返回该文件 Path；源目录只读。"""
+    """Writes geometry and prepared.json only in a brand-new output, and returns the Path of that file; the source directory is read-only."""
     from simulation_ready_cad_workflow.validation_pipeline.slim_harness.geometry import (
         prepare_geometry,
     )
@@ -626,11 +626,11 @@ def prepare(
                 source_geometry_evidence,
                 source_fixture,
             )
-        # benchmark拥有任务；编译视图只剥离源tests，完整原文已保存在origin。
+        # benchmark Owns the task; the compiled view only strips the source tests, and the complete original text is saved in origin.
         model_view = copy.deepcopy(scene)
         model_view["tests"] = []
         prepared = compile_scene(model_view, geometry)
-        # 几何和连接的源绑定保留；正式接触审计/功能证书由Harness另行执行。
+        # Source binding of geometry and connections is retained; the formal contact audit / functional certificate is executed separately by the Harness.
         prepared["cad_loader"] = dict(
             schema_version="benchmark_cad_loader_v1",
             origin=origin,
@@ -662,7 +662,7 @@ def prepare(
 
 
 def _verified_diagnostic_geometry_report(source_path, scene, report_path):
-    """复用本工具已生成的原几何报告；来源/实现/文件内容不符立即拒绝。"""
+    """Reuses the original geometry report already generated by this tool; any mismatch in source / implementation / file content is rejected immediately."""
     import hashlib
     from simulation_ready_cad_workflow.validation_pipeline.slim_harness.geometry import (
         GEOMETRY_IMPLEMENTATION_SHA256,
@@ -792,10 +792,10 @@ def prepare_declared_model_diagnostic(
     purpose,
     geometry_report=None,
 ):
-    """单独诊断源明确理想模型；保留实物支承缺项，绝不放宽正式prepare。
+    """Separate diagnosis where the source explicitly states an ideal model; missing physical support items are retained, and the formal prepare is never relaxed.
 
-    仅显式列出的源理想副可保留材料/局部连接支承失败。schema、非法轴、
-    未实现内力、坏CAD仍报错；原约束、原几何和初始相对位姿都不被修改。
+    Only explicitly listed source ideal joints may retain material / local-connection support failures. The schema, illegal axes,
+    unimplemented internal forces and bad CAD still raise errors; the original constraints, original geometry and initial relative poses are not modified.
     """
     import numpy as np
     from simulation_ready_cad_workflow.validation_pipeline.slim_harness.geometry import (
@@ -851,7 +851,7 @@ def prepare_declared_model_diagnostic(
         for original in scene.get("joints", []):
             single = copy.deepcopy(scene)
             single["joints"], single["tests"] = [copy.deepcopy(original)], []
-            # 全场扩展在下方仍用完整原scene和原公开compiler编译；这里仅审单副。
+            # The whole-field expansion below is still compiled with the complete original scene and the original public compiler; here only a single joint is audited.
             for key in ("spur_gears", "equivalent_elasticity", "validation_scope"):
                 single.pop(key, None)
             missing_regions = [
@@ -861,7 +861,7 @@ def prepare_declared_model_diagnostic(
             ]
             try:
                 if missing_regions:
-                    # 明确支承证明仍由原checker审查；缺region本身不伪装成schema完备。
+                    # Explicit support proof is still reviewed by the original checker; a missing region does not by itself pose as schema completeness.
                     from simulation_ready_cad_workflow.validation_pipeline.slim_harness.source_support import (
                         check_supports,
                     )
@@ -894,14 +894,14 @@ def prepare_declared_model_diagnostic(
                 )
                 if jid not in ids or not error.startswith(material_errors):
                     raise
-                # 和原compiler相同的SI/COM局部区域变换；不改源anchor或放大radius。
+                # Same SI/COM local region transform as the original compiler; the source anchor is not changed and the radius is not enlarged.
                 joint = copy.deepcopy(original)
                 joint["anchor"] = (np.asarray(original["anchor"]) * scale).tolist()
                 axis = np.asarray(original.get("axis", [0, 0, 1]), dtype=float)
                 joint["axis"] = (axis / np.linalg.norm(axis)).tolist()
                 for side in ("a", "b"):
                     if f"region_{side}" not in joint:
-                        continue  # 未知区域保持缺失，绝不造0距离或半径。
+                        continue  # Unknown regions are kept missing, and a 0 distance or radius is never fabricated.
                     region = joint[f"region_{side}"]
                     world = np.asarray(region["points"], dtype=float) * scale
                     body = records[joint[f"body_{side}"]]
@@ -984,7 +984,7 @@ def prepare_declared_model_diagnostic(
 
 
 def build_native(prepared_path):
-    """构造所有原实体、源约束及源等效内力，时间推进仍只有公共 native.run。"""
+    """Constructs all original solids, source constraints and source equivalent internal forces; time stepping is still only the common native.run."""
     import numpy as np
     from benchmark_templates.runtime import NativeModel
     from simulation_ready_cad_workflow.validation_pipeline.slim_harness import (
@@ -1050,7 +1050,7 @@ def build_native(prepared_path):
         body.SetInertiaXY(c.ChVector3d(inertia[0, 1], inertia[0, 2], inertia[1, 2]))
         component_rows = r.get("source_component_colliders")
         if component_rows is not None:
-            # 忠实接回原family后端的分块/精确基本体构造；完整audit mesh与源质量不变。
+            # Faithfully reconnects the chunked / exact primitive construction of the original family backend; the complete audit mesh and source mass are unchanged.
             from simulation_ready_cad_workflow.validation_pipeline.mechanism.worker import (
                 _make_body,
             )
@@ -1150,7 +1150,7 @@ def build_native(prepared_path):
             damping_effort=0.0,
             damping_power_w=0.0,
         )
-    # contract fixed 是源明确给出的刚接，不捏造可脱开范围；保留此源语义。
+    # contract fixed Is a rigid joint explicitly given by the source, and no detachable range is fabricated; this source semantics is retained.
     for conn in prepared.get("legacy_fixed_connections", []):
         x, y = conn["between_rigid_group_ids"]
         a, b = bodies[x], bodies[y]
@@ -1185,7 +1185,7 @@ def build_native(prepared_path):
         if prepared.get("legacy_source_laws")
         else None
     )
-    # 初始采样早于第一次源更新；尚未施加阻尼的原始静止状态功率/功为0。
+    # The initial sample precedes the first source update; the raw rest-state power / work before any damping is applied is 0.
     for item in joints.values():
         item.setdefault("damping_effort", 0.0)
         item.setdefault("damping_power_w", 0.0)
@@ -1255,7 +1255,7 @@ def build_native(prepared_path):
     update_api = {"mode": None, "fallback_reason": None}
 
     def update_system():
-        # 已在两个实际PyChrono绑定观察到的API差异：只兼容该重载错误。
+        # An API difference already observed in two actual PyChrono bindings: only that overload error is tolerated.
         if update_api["mode"] == "Update(True)":
             system.Update(True)
             return
@@ -1289,7 +1289,7 @@ def build_native(prepared_path):
             )
 
     def before_step(now, dt):
-        # 只清自己的内部阻尼累加器；人手输入由公共操作器管理，二者不能相互清空。
+        # Clears only its own internal damping accumulator; human input is managed by the common operator, and the two cannot clear each other.
         for key, body in bodies.items():
             body.EmptyAccumulator(accumulators[key])
         for key, item in joints.items():
@@ -1403,8 +1403,8 @@ def build_native(prepared_path):
             gears.apply_friction(dt)
 
     def commit_inputs(now, dt):
-        # 公共run已加入本步全部人工输入后才刷新源力缓存，撤力也在同一时刻生效。
-        # 这里只提交当前状态，不推进物理时间；TSDA捕获必须晚于这次Update。
+        # The common run refreshes the source force cache only after all manual inputs of this step have been added, and force removal also takes effect at the same instant.
+        # Here only the current state is committed, and physical time is not advanced; the TSDA capture must be later than this Update.
         if legacy is not None:
             legacy.commit_inputs(now, dt, model)
         update_system()
@@ -1445,7 +1445,7 @@ def build_native(prepared_path):
                 )
                 rate_after = float(velocity @ axis)
                 item["coordinate"] = float((offset - item["initial_offset"]) @ axis)
-            # 仅记录本步已施加的源阻尼及实测前后速度，不改变施力。
+            # Records only the source damping applied in this step and the measured velocities before and after, without changing the force application.
             mean_rate = 0.5 * (item.get("rate", 0.0) + rate_after)
             item["damping_power_w"] = -item.get("damping_effort", 0.0) * mean_rate
             item["damping_work_j"] = (
@@ -1509,7 +1509,7 @@ def build_native(prepared_path):
     )
     model.objects = objects
     model.commit_inputs = commit_inputs
-    # 诊断允许构造不代表实体支承已成立，任务判定自动保持证据缺项。
+    # Being allowed to construct under diagnosis does not mean the solid support is established, and the task judgment automatically keeps the evidence missing.
     model.task_evidence_gaps.update(
         copy.deepcopy(prepared["cad_loader"].get("diagnostic_evidence_gaps", {}))
     )
@@ -1517,7 +1517,7 @@ def build_native(prepared_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="真实CAD准备/原生装载，无功能PASS")
+    parser = argparse.ArgumentParser(description="Real CAD preparation / native loading, no function PASS")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("prepare")
     p.add_argument("source")
@@ -1562,7 +1562,7 @@ def main():
             parser.error("--output required for fresh smoke output")
         from benchmark_templates.native import run, Signal
 
-        # 启动记录也保留真实可读位移；这些是原生观测，不是期望轨迹或功能判据。
+        # The startup record also retains real readable displacements; these are native observations, not an expected trajectory or functional criterion.
         for key, body in model.objects["bodies"].items():
             if not body.IsFixed():
                 for axis, direction in [
@@ -1597,10 +1597,10 @@ def main():
 def prepare_authored_components(
     prepared_path, source_plan_path, output, *, preserve_original_bodies=()
 ):
-    """使用原package哈希绑定分块和既有验证器生成新prepared，不覆盖大网格版本。
+    """Uses the original package hash to bind the chunks and the existing validator to generate a new prepared, without overwriting the large-mesh version.
 
-    完整源mesh、质量/惯量、分组、关节和内力字段保持；只恢复源family运行器的
-    碰撞构造。没有原manifest或哈希不匹配即报错，不生成新的分块。
+    The complete source mesh, mass / inertia, grouping, joint and internal force fields are kept; only restores the source family runner
+    collision construction. An error is raised if there is no original manifest or the hash does not match, and no new chunks are generated.
     """
     from types import SimpleNamespace
     import numpy as np
@@ -1660,7 +1660,7 @@ def prepare_authored_components(
     required = {}
     fallback = {}
     fixed_for_trial = {}
-    # 同一个已授权F03试架边界；原绑定也固定这些参考，不额外固定运动部件。
+    # The same authorized F03 test-rig boundary; the original binding also fixes these references, and does not additionally fix moving parts.
     if (
         prepared["cad_loader"]["origin"].get("source_fixture")
         == "bicycle_steering_at_rest"
@@ -1690,7 +1690,7 @@ def prepare_authored_components(
                 flush=True,
             )
             raw_shape = source.solids[int(sid.split("_")[1]) - 1]
-            # 原family后端自己的0.20mm/.50rad源网格；不混用slim的微米级audit网格做旧分块IoU。
+            # The original family backend own 0.20mm/.50rad source mesh; the micron-level audit mesh of slim is not mixed in for the old chunk IoU.
             mesh = _export_solid_mesh(
                 raw_shape, sid, output / "source_reference_meshes" / (sid + ".stl")
             )

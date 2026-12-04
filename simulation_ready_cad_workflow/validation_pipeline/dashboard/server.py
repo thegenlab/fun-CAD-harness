@@ -26,6 +26,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 from ..run_layout import parse_canonical_run
+from ..slim_harness import host_mode
 from .legacy_io import (
     DashboardReadError,
     react_physics_evidence_media_allowlist,
@@ -86,7 +87,7 @@ maintenance_routes = import_module(f"{__package__}.maintenance_routes") if _pres
     f"{__package__}.maintenance_routes",
 ) else None
 TEAM_LIBRARY = _present(f"{_PIPELINE}.hf_sync", f"{_PIPELINE}.hf_sync.client")
-_LAUNCH_GET_ROUTES = frozenset({"/launch", "/api/launch/options", "/api/launch/status"})
+_LAUNCH_GET_ROUTES = frozenset({"/launch", "/api/launch/options", "/api/launch/prompt", "/api/launch/status"})
 _LAUNCH_POST_ROUTES = frozenset({"/api/launch", "/api/launch/stop", "/api/launch/resume",
                                  "/api/launch/queue", "/api/launch/queue/cancel"})
 QUEUE_POLL_SECONDS = 5.0
@@ -1823,6 +1824,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Import contexts are built without launch; older test fixtures lack the attribute.
         return bool(getattr(self.server, "launch_enabled", False))
 
+    def _host_workspace(self) -> Path:
+        server = getattr(self.server, "import_parent", None) or self.server
+        return server.workspace_root
+
     def _send_live_shell(self, page: str = "index.html") -> None:
         features = {
             "maintenance": maintenance_routes is not None,
@@ -1830,7 +1835,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "launch": self._launch_enabled(),
         }
         self._send_bytes(
-            render_live_shell(self.server.base_path, features, page).encode("utf-8"),
+            render_live_shell(self.server.base_path, features, page, workspace=self._host_workspace()).encode("utf-8"),
             content_type="text/html; charset=utf-8",
         )
 
@@ -1856,6 +1861,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     refresh=query.get("refresh") == ["1"],
                     limit=getattr(self.server, "launch_limit", 1),
                 )
+            elif parsed.path == "/api/launch/prompt":
+                value = launcher.prompt(workspace, (query.get("family") or [""])[0])
             else:
                 value = launcher.status(workspace, (query.get("project") or [""])[0])
         except launcher.LaunchError as exc:
@@ -2377,7 +2384,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 data["studio_preview"] = self.server.studio_preview(run_id, run_dir)
                 self._send_json(data)
                 return
-            html = render_snapshot(data).encode("utf-8")
+            html = render_snapshot(data, workspace=self._host_workspace()).encode("utf-8")
             filename = quote(f"{run_dir.name}-quest-dashboard.html")
             self._send_bytes(
                 html,
@@ -2540,6 +2547,8 @@ def serve(
     launch_enabled: bool = False,
     launch_limit: int = 4,
 ) -> None:
+    from .launcher import apply_installation
+    apply_installation()
     server = DashboardServer(
         (host, port), workspace_root=workspace_root, runs_root=runs_root, base_path=base_path,
         launch_enabled=launch_enabled, launch_limit=launch_limit,
@@ -2549,10 +2558,13 @@ def serve(
     server.runs()
     # A wildcard bind is opened in the browser through the loopback address.
     shown = {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "[::1]"}.get(host, host)
+    port = server.server_port
     origin = f"http://{shown}:{port}{server.base_path}"
     if server.launch_enabled:
         print(f"New task: {origin}/launch#human={server.human_decision_capability}", flush=True)
     print(f"Dashboard: {origin}/", flush=True)
+    if host_mode.wsl():
+        print(f"Open the dashboard in your Windows browser at http://localhost:{port}{server.base_path}/", flush=True)
     monitor = f"/runs#human={server.human_decision_capability}" if server.launch_enabled else "/runs"
     print(f"Run monitor: {origin}{monitor}", flush=True)
     print(f"Dashboard with actions: {origin}/#human={server.human_decision_capability}", flush=True)

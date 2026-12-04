@@ -7,7 +7,6 @@ separately from triangles so a mesh is not misleadingly called one cheap unit.
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
 from dataclasses import asdict, dataclass, is_dataclass
 import hashlib
 import json
@@ -21,34 +20,6 @@ from typing import Any, Mapping
 
 from ..mechanism.io import write_json_atomic
 from ..runtime.bounded_subprocess import BoundedSubprocessError, run_bounded_subprocess
-
-
-# A simulation still running at its configured limit is not restarted: it keeps
-# running to twice the limit and then to this ceiling, its hard wall limit.
-SIMULATION_EXTENSION_CEILING_SECONDS = 1800.0
-
-
-def simulation_time_steps(configured):
-    """The configured limit and its extensions, e.g. 300 -> (300, 600, 1800)."""
-    configured = float(configured)
-    ceiling = max(configured, SIMULATION_EXTENSION_CEILING_SECONDS)
-    return tuple(sorted({configured, min(2 * configured, ceiling), ceiling}))
-
-
-def simulation_extension(configured, elapsed):
-    """Record which extension a finished or stopped simulation reached."""
-    steps = simulation_time_steps(configured)
-    reached = next((step for step in steps if elapsed <= step), steps[-1])
-    return {"configured_timeout_seconds": steps[0], "timeout_steps_seconds": list(steps),
-            "extended_to_seconds": reached if reached > steps[0] else None}
-
-
-def simulation_activity(project):
-    """Mark simulation wall time; it excludes Harness-side waiting, not concurrent author work."""
-    from .construction_budget import LEDGER_NAME, ProjectBudget
-    if project is None or not (Path(project) / LEDGER_NAME).is_file():
-        return nullcontext()
-    return ProjectBudget(project).activity("simulation")
 
 
 REVISION_STRATEGIES = [
@@ -174,20 +145,18 @@ def workload_key(scene, geometry, test):
 def simulation_preflight(scene, geometry, test, policy, *, remaining_seconds=None, measurements=()):
     limits = ConstructionLimits.from_policy(policy)
     report = {**scene_preflight(scene, limits), **geometry_preflight(geometry, limits)}
-    time_steps = simulation_time_steps(limits.simulation_timeout_seconds)
-    # Simulation time is not charged, so the remaining budget does not shorten a run.
-    timeout = time_steps[-1]
+    timeout = limits.simulation_timeout_seconds
     if remaining_seconds is not None:
         if not math.isfinite(remaining_seconds) or remaining_seconds <= 0:
             raise ConstructionLimitError("PROJECT_BUDGET_EXHAUSTED", "Reserve the remaining time for the completion summary.")
+        timeout = min(timeout, remaining_seconds)
     # Match numerical.run_fixed_attempts: authored tests may ask for a finer
     # step, while the native starting step never exceeds 1ms.
     step = min(.001, float(test.get("step_s", .001)))
     duration = float(test.get("duration_s", 0.0))
     steps = math.ceil(duration / step) if step > 0 else None
     key = workload_key(scene, geometry, test)
-    report.update(effective_timeout_seconds=timeout, configured_timeout_seconds=time_steps[0],
-                  timeout_steps_seconds=list(time_steps), workload_key=key, test_id=test.get("id"),
+    report.update(effective_timeout_seconds=timeout, workload_key=key, test_id=test.get("id"),
                   requested_simulated_seconds=duration, estimated_step_count=steps,
                   estimate_kind="inventory_only; no reliable wall-time prediction",
                   revision_strategies=REVISION_STRATEGIES)
@@ -209,12 +178,12 @@ def simulation_preflight(scene, geometry, test, policy, *, remaining_seconds=Non
         measured = measurement.get("elapsed_seconds")
         if measured is not None:
             report.update(estimated_wall_seconds=float(measured), estimate_kind="same_workload_measurement_not_guarantee",
-                          simplification_recommended=float(measured) >= time_steps[0])
+                          simplification_recommended=float(measured) >= timeout)
     return report
 
 
 def run_simulation_bounded(command, *, scene, geometry, test, policy, remaining_seconds=None,
-                           measurements=(), cwd=None, env=None, max_rss_bytes="auto",
+                           measurements=(), workspace=None, cwd=None, env=None, max_rss_bytes="auto",
                            report_path: Path | None = None, history_dir: Path | None = None):
     """Bound loading, solving, native retries and descendants with one deadline."""
     if history_dir is None and os.environ.get("SIMREADY_CONSTRUCTION_PROJECT"):
@@ -245,29 +214,25 @@ def run_simulation_bounded(command, *, scene, geometry, test, policy, remaining_
         from .execution import geometry_inputs,run_compute
         project = Path(history_dir).resolve().parent if history_dir is not None else None
         request = Path(command[-1]).resolve()
-        with simulation_activity(project):
-            result = run_compute(command, cwd=cwd, env=child_env,
-                workspace=Path(cwd).resolve() if cwd is not None else Path(__file__).resolve().parents[3],
-                project=project,inputs=[request,*geometry_inputs(geometry)],outputs=[request.parent],
-                timeout_seconds=report["effective_timeout_seconds"], max_rss_bytes=max_rss_bytes,
-                runner=run_bounded_subprocess)
+        if workspace is None and project and project.parent.parts[-2:] == (".runtime_runs", "projects"):
+            workspace = project.parents[2]
+        workspace = Path(workspace or cwd or Path(__file__).resolve().parents[3]).resolve()
+        result = run_compute(command, cwd=cwd, env=child_env, workspace=workspace,
+            project=project,inputs=[request,*geometry_inputs(geometry,workspace)],outputs=[request.parent],
+            timeout_seconds=report["effective_timeout_seconds"], max_rss_bytes=max_rss_bytes,
+            runner=run_bounded_subprocess)
         report.update(status="finished" if result.returncode == 0 else "process_failed", returncode=result.returncode,memory_budget=getattr(result,"memory_budget",None))
         return result
     except BoundedSubprocessError as exc:
         report.update(status="timeout" if exc.code == "BOUNDED_SUBPROCESS_TIMEOUT" else "resource_error",
                       subprocess_error=exc.code,memory_budget=getattr(exc,"memory_budget",None))
         if exc.code == "BOUNDED_SUBPROCESS_TIMEOUT":
-            extended = (f", extended from its {report['configured_timeout_seconds']:g}s limit"
-                        if report["effective_timeout_seconds"] > report["configured_timeout_seconds"] else "")
             raise ConstructionLimitError("SIMULATION_HARD_TIMEOUT",
-                f"The simulation process tree was stopped at its {report['effective_timeout_seconds']:g}s wall limit{extended}. "
-                "This does not uniquely diagnose a mechanical defect; choose a revision strategy using the available evidence.",
-                test_id=test.get("id"), effective_timeout_seconds=report["effective_timeout_seconds"],
-                configured_timeout_seconds=report["configured_timeout_seconds"]) from exc
+                "The simulation process tree was stopped at its wall-time budget. This does not uniquely diagnose a mechanical defect; choose a revision strategy using the available evidence.",
+                test_id=test.get("id"), effective_timeout_seconds=report["effective_timeout_seconds"]) from exc
         raise
     finally:
         report["elapsed_seconds"] = time.monotonic() - started
-        report.update(simulation_extension(report["configured_timeout_seconds"], report["elapsed_seconds"]))
         if report_path is not None:
             write_json_atomic(Path(report_path), report)
         if history_file is not None:

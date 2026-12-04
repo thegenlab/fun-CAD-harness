@@ -1,181 +1,285 @@
 """Template stages inside Slim's existing build/revise loop; no new physics engine."""
 from __future__ import annotations
 
-from contextlib import nullcontext
-import csv
 import json
-import math
 import os
 from pathlib import Path
 import shutil
-import sys
 import time
 
 from ..mechanism.io import write_json_atomic
-from ..runtime.bounded_subprocess import run_bounded_subprocess, BoundedSubprocessError
-from . import modes
+from ..runtime.bounded_subprocess import run_bounded_subprocess
+from . import modes, template_evaluation as evaluation
 from .budget import ActiveBudgetExhausted
+from .modes import BINDING_SECONDS, binding_of
 from .construction_budget import BudgetExhausted
-from .contracts import DeliveryError, load_model_scene
-from .template_tasks import DELIVERY_ERROR_EXIT
+from .template_evaluation import (bound_files, numerical_execution_failure, read, retained_files,  # noqa: F401
+                                  source_model_failure, trial_complete)
 from .trace_storage import file_digest
 
 BUDGET_ERRORS = (ActiveBudgetExhausted, BudgetExhausted)
+# Reviewer turns interrupted by provider load are continued in the same session.
+REVIEW_CONTINUE_RETRIES = 6  # default; a campaign may raise it with CADHARNESS_REVIEW_CONTINUE_RETRIES
 
 
-def read(path):
-    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+def review_continue_retries():
+    """Continue budget per filling; operators raise it when a relay is unstable (never restart the review)."""
+    value = os.environ.get("CADHARNESS_REVIEW_CONTINUE_RETRIES")
+    return int(value) if value and value.isdigit() and int(value) > 0 else REVIEW_CONTINUE_RETRIES
+REVIEW_CONTINUE_PROMPT = ("continue\n(The previous turn was interrupted by a provider error such as rate limiting. "
+                          "Files written during the interrupted turn may not have been kept: check the binding directory, "
+                          "then finish the task and return the required response.)")
+_TRANSIENT_TERMS = ("429", "too many requests", "at capacity", "overloaded", "temporarily unavailable",
+                    "service unavailable", "502", "503", "504", "stream disconnected", "internal server error",
+                    # Relay gateways behind Cloudflare (relay.example.com) time out long requests with 524.
+                    "524", "a timeout occurred", "origin_response_timeout")
+_NOT_TRANSIENT_TERMS = ("usage limit", "unauthorized", "authentication", "token_revoked", "not logged in",
+                        "invalid api key", "insufficient", "balance")
+# A turn stopped at the Harness time limit (e.g. a slow relay) keeps its session; continue it in place
+# a bounded number of times instead of discarding the reviewer's context.
+REVIEW_TIME_LIMIT_CONTINUES = 3  # default; CADHARNESS_REVIEW_TIME_LIMIT_CONTINUES overrides (0: the limit is final)
+# With CADHARNESS_REVIEW_SHARED_TIME_LIMIT=1 one filling has a single time limit: a turn continued after a
+# provider interruption (or a resumed session) gets only what is left of it, never a new full limit.
+REVIEW_MIN_CONTINUE_SECONDS = 60
 
 
-def bound_files(paths):
-    return {str(Path(p).resolve()): file_digest(Path(p), drop_cache=True) for p in paths}
+def review_time_limit_continues():
+    value = os.environ.get("CADHARNESS_REVIEW_TIME_LIMIT_CONTINUES")
+    return int(value) if value and value.isdigit() else REVIEW_TIME_LIMIT_CONTINUES
 
 
-def retained_files(directory):
-    directory = Path(directory)
-    return [p for p in directory.rglob("*") if p.is_file()
-            and not {"__pycache__", ".git", ".runtime_runs"}.intersection(p.relative_to(directory).parts)]
+def review_shared_time_limit():
+    return os.environ.get("CADHARNESS_REVIEW_SHARED_TIME_LIMIT") == "1"
 
 
-def source_model_failure(row):
-    """Authored domain or connection requirements need source revision, not binding repair."""
-    return (row.get('execution_status') == 'binding_or_execution_error'
-            and str(row.get('failure', {}).get('error', '')).startswith((
-                'SourcePhysicsError: EQUIVALENT_WORKING_RANGE_EXCEEDED ',
-                'SourcePhysicsError: EQUIVALENT_CONNECTION_RELEASED ')))
+def time_limit_reached(reason):
+    """The response a turn stopped at the Harness time limit returns, for a filling whose shared limit is used up."""
+    message = "The reviewer filling reached its time limit (" + reason + ")."
+    return {"status": "provider_error", "summary": message, "provider_error": {"kind": "timeout", "message": message}}
+REVIEW_TIME_LIMIT_PROMPT = ("continue\n(The previous turn reached its time limit before you returned the response. "
+                            "Your session and context are kept. Files written during the interrupted turn may not have "
+                            "been kept: check the binding directory, then finish the task and return the required response.)")
+# A re-run of an interrupted project resumes the reviewer's saved session (set by the caller as
+# flow.resume_review_session) instead of starting a new review that would discard its context.
+# The client ended its turn without the required final response (a closing remark instead of the JSON
+# object, seen with Kimi): asked for it in the same session, a bounded number of times.
+REVIEW_RESPONSE_CONTINUES = 2
+REVIEW_RESPONSE_PROMPT = ("continue\n(Your last message ended the turn without the required final response. "
+                          "Finish the task, then end with ONLY the JSON object the final response contract asks for.)")
 
 
-def numerical_execution_failure(row):
-    """An unconverged native solve supplies revision feedback, never a physical verdict."""
-    return (row.get('execution_status') == 'binding_or_execution_error'
-            and str(row.get('failure', {}).get('error', '')).startswith((
-                'RuntimeError: Implicit resistance solve did not establish convergence: ',
-                'SourcePhysicsError: NONFINITE_BODY_STATE ')))
+def response_missing(response):
+    """The client ran its turn to the end but returned no valid final response (not a provider or quota
+    failure, and not a turn the Harness cancelled, which reports the same error kind)."""
+    return (isinstance(response, dict) and response.get("status") == "provider_error"
+            and (response.get("provider_error") or {}).get("kind") == "response"
+            and (response.get("sandbox") or {}).get("client_completed") is True)
+
+
+REVIEW_RESUME_INSTRUCTIONS = "\n\nYour instructions for this task again in full, with the paths of this attempt:\n"
+# Constructor self-binding (re-judge arm `self`): the binder is the design's own constructor, working from
+# its work record instead of its original session. Everything after the role sentence is the reviewer's text.
+CONSTRUCTOR_RECORD = "constructor_record/WORK_RECORD.md"
+CONSTRUCTOR_BINDER_ROLE = (
+    "You are the constructor who designed and built the source design named below, in an earlier session that "
+    "is not available now. Your own work record from that session is {record} (read-only): read it before you "
+    "start. The design is final and frozen. In this turn you fill the Harness test template for your own design, "
+    "the step an independent reviewer otherwise performs; the requested decisions below are the ones you recorded "
+    "with the design. ")
+INDEPENDENT_BINDER_ROLE = "You are the independent Harness template reviewer and instance filler. "
+BINDING_TIME_LIMIT_ISSUE = ("The test binding was not delivered within its 40-minute limit; "
+                            "this evaluation has no verdict.")
+
+
+def binder_role(project, state):
+    """Opening sentence of the filling prompt: the independent reviewer's, or the constructor's own when the
+    project is a self-binding re-judge (its work record must then be present)."""
+    if (state.get("request") or {}).get("binder_identity") != "constructor":
+        return INDEPENDENT_BINDER_ROLE
+    record = Path(project) / CONSTRUCTOR_RECORD
+    if not record.is_file():
+        raise FileNotFoundError("Constructor self-binding needs " + CONSTRUCTOR_RECORD + " in the project")
+    return CONSTRUCTOR_BINDER_ROLE.format(record=record)
+
+
+REVIEW_RESUME_PROMPT = ("continue\n(Your previous review turn was interrupted and this attempt was restarted; your session "
+                        "and context are kept. The binding directory for this attempt is {binding_dir}; files you had "
+                        "written before were copied into it where they were recoverable. Check it, then finish the task "
+                        "and return the required response.)")
+
+
+def turn_time_limit(response):
+    """The Harness stopped the turn at its time limit (not a provider or quota failure)."""
+    if not isinstance(response, dict) or response.get("status") != "provider_error":
+        return False
+    error = response.get("provider_error") or {}
+    return error.get("kind") == "timeout" or "time limit" in str(response.get("summary") or "").lower()
+
+
+def transient_provider_error(response):
+    """A provider failure that waiting fixes (load, rate limiting), not exhausted quota or a login problem."""
+    if not isinstance(response, dict) or response.get("status") != "provider_error":
+        return False
+    error = response.get("provider_error") or {}
+    text = " ".join(str(value) for value in (error.get("message"), response.get("summary"))).lower()
+    return any(term in text for term in _TRANSIENT_TERMS) and not any(term in text for term in _NOT_TRANSIENT_TERMS)
+
+
+def review_continue_delay(retry):
+    """Backoff before 'continue'; CADHARNESS_REVIEW_CONTINUE_BACKOFF='10,20' gives 10 s, then 20 s for every later retry."""
+    value = os.environ.get("CADHARNESS_REVIEW_CONTINUE_BACKOFF", "")
+    steps = [int(part) for part in value.split(",") if part.strip().isdigit()]
+    if steps:
+        return steps[min(retry, len(steps) - 1)]
+    return min(60 * 2 ** retry, 300)
+
+
+def _base_worker(worker):
+    while hasattr(worker, "budget") and hasattr(worker, "worker"):
+        worker = worker.worker
+    return worker
+
+
+def review_turn(flow, binding_dir, prompt, timeout, replies, *, sleep=time.sleep, clock=time.monotonic):
+    """One reviewer filling turn in a new session, continued in place after transient provider errors.
+
+    The session starts empty (like fresh=True) but is retained, so after 429 / "model at capacity" /
+    5xx the reviewer is sent "continue" in the same session instead of a restarted review that would
+    discard its context and prompt cache. Interrupted responses are kept in `replies`. Quota
+    exhaustion and login failures are returned unchanged, as before.
+    """
+    reviewer = _base_worker(flow.reviewer)
+    resume = getattr(flow, "resume_review_session", None)
+    first_prompt = prompt
+    if resume:
+        # Only the first filling of a re-run resumes; later fillings start their own session.
+        flow.resume_review_session = None
+        source = getattr(flow, "resume_review_files", None)
+        if source and Path(source).is_dir():
+            for path in sorted(Path(source).iterdir()):
+                target = Path(binding_dir) / path.name
+                if path.is_file() and not path.is_symlink() and not target.exists():
+                    shutil.copy2(path, target)
+        # The restarted attempt has new paths, and the session may hold the instructions only as a pointer
+        # to a file of the interrupted turn: they are given again in full.
+        first_prompt = REVIEW_RESUME_PROMPT.format(binding_dir=binding_dir) + REVIEW_RESUME_INSTRUCTIONS + prompt
+        replies.append({"status": "resumed", "resumed_session": resume, "resumed_files_from": str(source) if source else None})
+    reviewer.session_id = resume or None
+    # A project with the protocol binding gives one binding a single, final time limit (what the
+    # self-binding re-judge runs set through the two environment switches above).
+    protocol = binding_of(getattr(flow, "state", None)) is not None
+    shared, started = review_shared_time_limit() or protocol, clock()
+    time_limit_continues = 0 if protocol else review_time_limit_continues()
+    # A resumed session already used part of the filling's limit in its interrupted turns.
+    budget = timeout() - (float(getattr(flow, "resume_review_elapsed", 0) or 0) if shared and resume else 0)
+    if shared and budget < REVIEW_MIN_CONTINUE_SECONDS:
+        reviewer.session_id = None
+        return time_limit_reached("used by the interrupted turns of this session" if resume else
+                                  "no time left for this binding")
+    flow.publish("template_review", active_test=None)
+    response = flow.turn("template_review_fill", lambda directory: flow.reviewer.run_turn(
+        binding_dir, first_prompt, directory, budget, fresh=False))
+    time_limits = unanswered = 0
+    for retry in range(review_continue_retries()):
+        if not getattr(reviewer, "session_id", None):
+            break
+        if transient_provider_error(response):
+            next_prompt = REVIEW_CONTINUE_PROMPT
+        elif response_missing(response) and unanswered < REVIEW_RESPONSE_CONTINUES:
+            unanswered += 1
+            next_prompt = REVIEW_RESPONSE_PROMPT
+        elif turn_time_limit(response) and time_limits < time_limit_continues:
+            time_limits += 1
+            next_prompt = REVIEW_TIME_LIMIT_PROMPT
+        else:
+            break
+        # Nothing is overloaded when only the final response is missing: ask at once.
+        delay = 0 if next_prompt is REVIEW_RESPONSE_PROMPT else review_continue_delay(retry)
+        remaining = budget - (clock() - started) - delay if shared else timeout()
+        if shared and remaining < REVIEW_MIN_CONTINUE_SECONDS:
+            replies.append(response)
+            response = time_limit_reached("no time left to continue after a provider interruption")
+            break
+        replies.append({**response, "continued_after_seconds": delay})
+        sleep(delay)
+        flow.publish("template_review", active_test=None)
+        response = flow.turn("template_review_fill", lambda directory: flow.reviewer.run_turn(
+            binding_dir, next_prompt, directory, remaining, fresh=False))
+    reviewer.session_id = None
+    return response
+
+
+# The evaluation itself (prepare, audit, plan, precheck, simulate, verdict) is template_evaluation.evaluate;
+# this module supplies what a Harness project adds: the reviewer turn, budget, capture, dashboard, delivery gates.
+HARNESS_IMPLEMENTATION = ("template_workflow.py", "static_source_metadata.py", "print_delivery.py", "step_delivery.py")
 
 
 def implementation_binding():
-    """Bind loaded code, independently of the project data workspace."""
-    import benchmark_templates
-    from .implementation import native_implementation_binding
-    directory = Path(__file__).resolve().parent
-    files = [directory / name for name in native_implementation_binding()]
-    files += [directory / name for name in (
-        "template_workflow.py", "template_tasks.py", "audit.py", "geometry.py",
-        "physical_parts.py", "static_source_metadata.py", "print_delivery.py", "step_delivery.py")]
-    files += list(Path(benchmark_templates.__file__).resolve().parent.glob("*.py"))
-    return bound_files(files)
+    """Bind the loaded code a Harness result depends on, independently of the project data workspace."""
+    return evaluation.implementation_binding(HARNESS_IMPLEMENTATION)
 
 
-def trial_complete(directory, trial, prepared):
-    """A full CSV and complete original-body pose interval must back each verdict."""
-    native = read(directory / "summary.json")["trials"]
-    if len(native) != 1 or native[0].get("id") != trial["id"]:
-        raise ValueError("Native summary does not identify exactly the planned trial")
-    result = native[0]
-    if result.get("status") != "completed" or result.get("functional_pass") is not True:
-        return False
-    checks = result.get("checks", [])
-    if ([c["id"] for c in checks] != [c["id"] for c in trial["checks"]]
-            or not checks or not all(c.get("passed") is True for c in checks)):
-        return False
-    inner = directory / trial["id"]
-    report = read(inner / "report.json")
-    if (report.get("status") != "completed"
-            or abs(float(report["actual_time_s"]) - trial["duration_s"]) > 1e-9
-            or report["steps"] != result["steps"]):
-        return False
-    rows, first, last, previous = 0, None, None, -1.
-    with (inner / "motion.csv").open(encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            now = float(row["time_s"])
-            if not math.isfinite(now) or now <= previous:
-                return False
-            if abs(float(row["native_time_s"]) - now) > 1e-8:
-                return False
-            first = now if first is None else first
-            previous = last = now
-            rows += 1
-    if first != 0. or last is None or abs(last - trial["duration_s"]) > 1e-9 or rows != report["steps"] + 1:
-        return False
-    body_ids = {b["id"] for b in prepared["bodies"]}
-    conditional = {r["active_element_id"] for r in (prepared.get("validation_scope") or {}).get("flexible_contact_regions", [])
-                   if r.get("active_element_id") is not None}
-    first, last, previous = None, None, -1.
-    with (inner / "body_poses.jsonl").open(encoding="utf-8") as stream:
-        for line in stream:
-            sample = json.loads(line)
-            now = float(sample["time_s"])
-            if not math.isfinite(now) or now <= previous or set(sample["bodies"]) != body_ids:
-                return False
-            states = sample.get("equivalent_elasticity", {}).get("elements", {})
-            if any(not isinstance(states.get(key, {}).get("active"), bool) for key in conditional):
-                return False
-            first = now if first is None else first
-            previous = last = now
-    receipt = read(directory / "native-model-binding.json")
-    return (first == 0. and last is not None and abs(last - trial["duration_s"]) < 1e-9
-            and receipt.get("source_model_retained") is True
-            and receipt.get("source_callbacks_retained") is True
-            and set(receipt.get("body_ids", [])) == body_ids and receipt.get("trial_id") == trial["id"])
+class ProjectHost(evaluation.Host):
+    """One evaluation of the current revision of a Harness project."""
 
+    def __init__(self, flow, config, run, attempt):
+        super().__init__(run / "design/scene.json", attempt)
+        self.flow, self.config, self.run = flow, config, run
+        self.project, self.mode = flow.project, config["mode"]
+        self.free_creation = config["mode"] == "free"
+        changes = config.get("changes", {})
+        self.allow_equivalent_models = changes.get("allow_equivalent_models") is not False
+        self.unlimited_time = bool(changes.get("unlimited_time"))
+        self.criteria_sha256, self.chrono_python = flow.criteria_sha256, flow.chrono_python
+        self.budget_errors = BUDGET_ERRORS
+        self.prompt, self.filling_seconds = None, 0.0
+        self.protocol_binding = binding_of(flow.state) is not None
 
-def run_revision(flow):
-    config = modes.settings(flow.project)
-    run = flow.project / "runs" / f"r{flow.state['revision']:02d}"
-    source = run / "design/scene.json"
-    root = run / "template_runs"
-    root.mkdir(exist_ok=True)
-    index = max([int(p.name[1:]) for p in root.glob("a[0-9]*") if p.name[1:].isdigit()] + [0]) + 1
-    attempt = root / f"a{index:03d}"
-    attempt.mkdir()
-    started = time.monotonic()
-    summaries, motions, program_evidence = [], [], []
-    plan, geometry, before = {}, {}, {}
-    implementation = implementation_binding()
-    prepared_file = attempt / "prepared/prepared.json"
-    review_receipt = attempt / "template-review.json"
-    plan_file = attempt / "plan.json"
+    @property
+    def task_text(self):
+        return (self.project / "task.md").read_text(encoding="utf-8")
 
-    def persist():
-        write_json_atomic(flow.project / "template-progress.json",
-                          {"attempt": str(attempt), "execution_mode": config["mode"], "plan": plan, "tests": summaries})
-        for row in summaries:
-            write_json_atomic(attempt / "tests" / (row["test_id"] + ".outcome.json"), row)
+    @property
+    def template_source(self):
+        return self.run / "design/task_template.py" if self.free_creation else Path(self.config["template_file"])
 
-    # Advisory findings about floating parts reach the author with any result but never decide it.
-    assembly_warnings = []
+    @property
+    def inventory_tier(self):
+        # Benchmark/custom families fix the tasks; the tier part cap applies only to free creation.
+        from .budget import get_tier
+        return None if modes.template_owned_tests(self.project) else (self.flow.tier or get_tier("high"))
 
-    def finish(status, issues, **details):
-        persist()
-        if assembly_warnings and status != "PASS":
-            issues = [*issues, *("Assembly check (advisory): " + warning for warning in assembly_warnings)]
-        attempted = {row["test_id"] for row in summaries}
-        completed = {row["test_id"] for row in summaries if row.get("execution_status") == "completed"}
-        result = {"status": status, "issues": issues, "attempt": str(attempt), "tests": summaries,
-                  "completed_tests": summaries, "motions": motions, "geometry": geometry,
-                  "pending_tests": [t["id"] for t in plan.get("trials", []) if t["id"] not in completed],
-                  "unrun_tests": [t["id"] for t in plan.get("trials", []) if t["id"] not in attempted],
-                  "execution_mode": config["mode"], "template_result": True,
-                  "complete_instance_pass": status == "PASS", "source_bindings": before,
-                  "criteria_sha256": flow.criteria_sha256, "template_plan": str(plan_file),
-                  "template_review": str(review_receipt), "prepared_file": str(prepared_file),
-                  "execution_implementation": implementation,
-                  "revision_execution_seconds": time.monotonic() - started,
-                  "validation_scope": geometry.get("validation_scope"),
-                  "scope": "Existing family-template native tasks; original source geometry audited at 10 Hz saved poses and exact endpoints; no continuous-time claim"}
-        result.update(details)
-        if assembly_warnings:
-            result["assembly_warnings"] = list(assembly_warnings)
-        result["template_evidence_bindings"] = bound_files(
-            p for p in [*retained_files(attempt), *program_evidence]
-            if p.name not in ("capture.json", "capture-error.json", "publisher.log"))
-        write_json_atomic(attempt / "template-result.json", result)
-        return result
+    @property
+    def max_tests(self):
+        flow = self.flow
+        if flow.construction:
+            return flow.construction.snapshot()["config"]["max_tests"]
+        return flow.tier.max_tasks_per_design if flow.tier else 5
 
-    def command(operation, request, python, timeout):
+    @property
+    def step_s(self):
+        return min(.001, float(getattr(self.flow, "physics_max_step_seconds", .001)))
+
+    @property
+    def physics_timeout_seconds(self):
+        flow = self.flow
+        if flow.construction:
+            return flow.construction.snapshot()["config"]["simulation_timeout_seconds"]
+        return flow.physics_timeout_seconds
+
+    def implementation_binding(self):
+        return implementation_binding()
+
+    def limit(self, seconds):
+        return self.flow.budget.limit(seconds)
+
+    def require_available(self):
+        self.flow.budget.require_available()
+
+    def command(self, operation, request, python, timeout):
         from ..trajectory.capture import HarnessProgramCapture
-        path = attempt / (operation + f"-{time.time_ns()}.request.json")
-        write_json_atomic(path, request)
+        flow, source = self.flow, self.source
+        path = evaluation.task_request(self.attempt, operation, request)
         env = dict(os.environ)
         env.pop("SIMREADY_CONSTRUCTION_PROJECT", None)
         prior = (flow.project / "worker_turns").glob("t*_*")
@@ -183,150 +287,102 @@ def run_revision(flow):
                    if p.name.split("_", 1)[0][1:].isdigit()]
         turn_dir = flow.project / "worker_turns" / f"t{max(indices, default=0)+1:03d}_harness_{operation}"
         phase = flow.state.get("phase", "template_" + operation)
-        argv = [str(python), "-m", __package__ + ".template_tasks", operation, str(path)]
+        argv = evaluation.task_argv(python, operation, path)
         flow.publish(phase, active_turn={"id": turn_dir.name, "directory": str(turn_dir),
                                          "source": "harness_program"})
         try:
             with HarnessProgramCapture(source.parent, turn_dir) as capture:
                 with capture.command(json.dumps(argv, ensure_ascii=False)) as event:
-                    from .construction_limits import simulation_activity
-                    with flow.budget.active("physical_simulation" if operation == "run" else "template_" + operation), \
-                            (simulation_activity(flow.project) if operation == "run" and flow.building else nullcontext()):
+                    with flow.budget.active("physical_simulation" if operation == "run" else "template_" + operation):
                         from .execution import run_compute
                         result = run_compute(
                             argv, cwd=flow.workspace, env=env, timeout_seconds=timeout, max_rss_bytes="auto",
-                            workspace=flow.workspace,project=flow.project,inputs=[source.parent,path],outputs=[attempt],
+                            workspace=flow.workspace,project=flow.project,inputs=[source.parent,path],outputs=[self.attempt],
                             experimental_no_timeout=timeout is None,runner=run_bounded_subprocess)
-                    stdout = result.stdout.decode("utf-8", errors="replace")
-                    stderr = result.stderr.decode("utf-8", errors="replace")
+                    stdout, stderr = evaluation.task_output(result)
                     event.update(exit_code=result.returncode, stdout=stdout, stderr=stderr,
                                  aggregated_output="\n".join(text for text in (stdout, stderr) if text))
                     path.with_suffix(".stdout.log").write_bytes(result.stdout)
                     path.with_suffix(".stderr.log").write_bytes(result.stderr)
                     (turn_dir / "stdout.log").write_bytes(result.stdout)
                     (turn_dir / "stderr.log").write_bytes(result.stderr)
-                    if result.returncode == DELIVERY_ERROR_EXIT:
-                        try:
-                            delivery = json.loads(stdout.strip().splitlines()[-1])["delivery_error"]
-                        except (IndexError, KeyError, TypeError, ValueError):
-                            delivery = None
-                        if delivery:
-                            raise DeliveryError(delivery)
-                    if result.returncode:
-                        raise RuntimeError(stderr[-6000:])
+                    evaluation.task_check(result, stdout, stderr)
         finally:
-            program_evidence.extend(p for p in (turn_dir / name for name in
-                                    ("program.json", "events.jsonl", "stdout.log", "stderr.log")) if p.is_file())
+            self.program_evidence.extend(p for p in (turn_dir / name for name in
+                                         ("program.json", "events.jsonl", "stdout.log", "stderr.log")) if p.is_file())
             flow.publish(phase, active_turn={})
 
-    def limit(seconds):
-        return flow.budget.limit(seconds)
+    def frozen_files(self):
+        return [self.project / name for name in ("task.md", "criteria.json", "mode.json")]
 
-    try:
-        flow.budget.require_available()
-        scene = load_model_scene(source)
-        from .physical_parts import resolve_physical_part_inventory, check_physical_part_inventory
-        from .budget import get_tier
+    def frozen_issue(self, before):
+        if before[str((self.project / "criteria.json").resolve())] != self.criteria_sha256:
+            return "Criteria changed before template execution"
+        return None
+
+    def inventory_issues(self):
         from .static_source_metadata import grouped_manifest_findings
-        from .print_delivery import load_registered_static_evidence
-        from .step_delivery import refresh_registered_step_delivery
-        task_text = (flow.project / "task.md").read_text(encoding="utf-8")
-        inventory = resolve_physical_part_inventory(source, scene, task_text=task_text, project=flow.project)
-        write_json_atomic(attempt / "physical-part-inventory.json", inventory)
-        # Benchmark/custom families fix the tasks; the tier part cap applies only to free creation.
-        inventory_tier = flow.tier or get_tier("high")
-        errors = check_physical_part_inventory(inventory, inventory_tier, project=flow.project)
-        errors += grouped_manifest_findings(source, read(flow.project / "criteria.json"))
-        if errors:
-            return finish("NEEDS_REVISION", errors)
-        delivery = refresh_registered_step_delivery(flow.project, source, attempt)
-        if delivery is not None and delivery.get("status") != "ready":
-            return finish("NEEDS_REVISION", delivery.get("issues", []))
-        _, static_errors = load_registered_static_evidence(flow.project, source)
-        if static_errors:
-            return finish("NEEDS_REVISION", static_errors)
+        return grouped_manifest_findings(self.source, read(self.project / "criteria.json"))
 
-        template_source = run / "design/task_template.py" if config["mode"] == "free" else Path(config["template_file"])
-        if not template_source.is_file():
-            return finish("NEEDS_REVISION", ["Deliver task_template.py for free creation"])
-        template_dir = attempt / "template"
-        template_files = retained_files(template_source.parent)
-        if config["mode"] == "free":
-            declared = [relative for relative in scene.get("authoring_sources", [])
-                        if Path(relative).suffix.lower() in (".py", ".json")]
-            dependency_file = source.parent / "task_template_dependencies.json"
-            if dependency_file.is_file():
-                dependencies = read(dependency_file)
-                if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
-                    return finish("NEEDS_REVISION", ["task_template_dependencies.json must contain a list of relative filename strings"])
-                declared = [*declared, *dependencies]
-            template_files = [template_source, *[(source.parent / relative).resolve() for relative in declared]]
-        for path in template_files:
-            destination = template_dir / path.relative_to(template_source.parent)
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, destination)
-        template_copy = template_dir / template_source.name
-        binding_dir = attempt / "reviewer_binding"
-        binding_dir.mkdir()
-        binding = binding_dir / "binding.py"
-        adjustment_file = source.parent / "template_adjustment.json"
-        adjustments = read(adjustment_file) if adjustment_file.is_file() else {}
-        if adjustments and (not isinstance(adjustments.get("parameters"), dict) or not adjustments.get("reason")):
-            return finish("NEEDS_REVISION", ["template_adjustment.json needs parameters and reason"])
-        source_files = [*retained_files(source.parent), flow.project / "task.md", flow.project / "criteria.json",
-                        flow.project / "mode.json", *retained_files(template_source.parent)]
-        source_files += [(source.parent / b["source"]).resolve() for b in scene["bodies"]]
-        before = bound_files(source_files)
-        if before[str((flow.project / "criteria.json").resolve())] != flow.criteria_sha256:
-            return finish("HARNESS_ERROR", ["Criteria changed before template execution"])
-        flow.publish("geometry")
-        command("prepare", {"scene": str(source), "output": str(prepared_file.parent)}, sys.executable, limit(1800))
-        prepared = read(prepared_file)
-        scope_bindings = (prepared.get("validation_scope") or {}).get("source_bindings", {})
-        if scope_bindings:
-            if bound_files(scope_bindings) != scope_bindings:
-                return finish("HARNESS_ERROR", ["Equivalent model source evidence changed during preparation"])
-            before.update(scope_bindings)
-            source_files.extend(Path(path) for path in scope_bindings)
-        geometry = read(prepared_file.parent / "geometry/geometry.json")
-        if prepared.get("validation_scope"):
-            geometry["validation_scope"] = prepared["validation_scope"]
-        prepared_sources = retained_files(prepared_file.parent)
-        source_files.extend(prepared_sources)
-        before.update(bound_files(prepared_sources))
+    def delivery_issues(self):
+        from .step_delivery import refresh_registered_step_delivery
+        delivery = refresh_registered_step_delivery(self.project, self.source, self.attempt)
+        if delivery is not None and delivery.get("status") != "ready":
+            return delivery.get("issues", [])
+        return None
+
+    def static_issues(self):
+        from .print_delivery import load_registered_static_evidence
+        _, errors = load_registered_static_evidence(self.project, self.source)
+        return errors
+
+    def withheld(self):
+        if self.flow.state.get("first_pass_handoff"):
+            return "First test coverage retained; author completion is still required"
+        return None
+
+    def stage(self, name, **details):
+        self.flow.publish(name, **details)
+
+    def progress(self, record):
+        write_json_atomic(self.project / "template-progress.json", record)
+
+    def prepared(self, directory, geometry):
         # The shared capture queues dashboard publication outside native execution.
         from ..trajectory.capture import publish_attempt
+        flow, source = self.flow, self.source
         capture_result = {"source": str(source), "command": "template_prepare", "status": "GEOMETRY_READY"}
-        publish_attempt(flow.workspace, prepared_file.parent, capture_result, project=flow.project,
+        publish_attempt(flow.workspace, directory, capture_result, project=flow.project,
                         destination=source, stage="geometry_ready")
-        publish_attempt(flow.workspace, prepared_file.parent, capture_result, project=flow.project,
+        publish_attempt(flow.workspace, directory, capture_result, project=flow.project,
                         destination=source, stage="finished")
-        flow._preview(run, geometry, [])
-        audit_file = attempt / "initial-geometry-audit.json"
-        command("audit", {"prepared": str(prepared_file), "output": str(audit_file)}, sys.executable, limit(1800))
-        if not read(audit_file).get("passed"):
-            return finish("NEEDS_REVISION", read(audit_file).get("violations", []))
-        from .floating_parts import advisory_report
-        prepared_model = read(prepared_file)
-        assembly = advisory_report(prepared_model["bodies"], prepared_model.get("joints") or [],
-                                   attempt / "floating-parts.json")
-        assembly_warnings.extend(finding["message"] for finding in (assembly or {}).get("findings", []))
-        request = {"template": str(template_copy), "binding": str(binding), "plan": str(plan_file),
-                   "requested_parameters": adjustments.get("parameters", {}),
-                   "parameter_diagnostics": str(attempt / 'constructor-parameter-check.json')}
+        flow._preview(self.run, geometry, [])
+
+    def motion(self, geometry, motions):
+        self.flow._preview(self.run, geometry, [], motions)
+
+    def filling_prompt(self, context):
+        flow, config, source = self.flow, self.config, self.source
+        adjustments = context["adjustments"]
+        try:
+            role = binder_role(flow.project, flow.state)
+        except FileNotFoundError as error:
+            raise evaluation.Ended("HARNESS_ERROR", [str(error)]) from None
         prompt = (
-            f"You are the independent Harness template reviewer and instance filler. Read {flow.workspace / 'benchmark_templates/AUTHORING_API.md'}. "
+            role + f"Read {flow.workspace / 'benchmark_templates/AUTHORING_API.md'}. "
             + ("Write all newly authored explanations, parameter provenance, code comments and reports in English. "
                if config.get("language") == "en" else "")
-            + f"Task: {task_text}\nSource design: {source.parent}\nTemplate: {template_copy}\n"
-            f"Prepared source model (read-only): {prepared_file}\n"
-            f"Write {binding}, exporting PROTOCOL and build_model(source_dir, step_s, protocol), "
+            + f"Task: {self.task_text}\nSource design: {source.parent}\nTemplate: {context['template']}\n"
+            f"Prepared source model (read-only): {context['prepared_file']}\n"
+            f"Write {context['binding']}, exporting PROTOCOL and build_model(source_dir, step_s, protocol), "
             "or build_model_for_trial(source_dir, step_s, protocol, trial_id). "
             "Use benchmark_templates.cad_native.build_native on the supplied prepared.json. Keep all original "
             "bodies, source callbacks before_step/after_step/commit_inputs and the prepared model unchanged. "
             "Existing observer wrappers may wrap source callbacks, retaining and calling the original hook. "
             "Map observations through real signals and operations, never expected outputs or substitute mechanics. "
             "Keep binding dependencies in the binding directory. "
+            + ("Find prepared.json through the source_dir argument or relative to binding.py, never by an "
+               "absolute path: the binding is evaluated again in another location. " if self.protocol_binding else "")
             + ("Review the newly authored template for prompt coverage, operations and checks; report concrete template defects. "
                if config["mode"] == "free" else "The selected task template is fixed; do not rewrite it. ")
             + "The constructor owns difficulty and parameter decisions. Implement requested parameter values; "
@@ -344,175 +400,44 @@ def run_revision(flow):
             prompt += ("\nPrior reviewed protocol: " + json.dumps(prior.get("protocol", {}), ensure_ascii=False)
                        + ". Preserve prior difficulty/protocol choices unless the constructor explicitly changes them. "
                        "Rebind source-dependent quantities to the current design and document their provenance.")
-        replies = []
-        # One immediate correction opportunity for a malformed/missing binding,
-        # without sending an implementation error back as a mechanical redesign.
-        for filling in range(2):
-            flow.publish("template_review", active_test=None)
-            response = flow.turn("template_review_fill", lambda directory: flow.reviewer.run_turn(
-                binding_dir, prompt, directory, limit(2400), fresh=True))
-            replies.append(response)
-            write_json_atomic(review_receipt, {"responses": replies, "source_bindings": before,
-                                              "requested_parameters": request["requested_parameters"],
-                                              "binding_file": str(binding), "ready": False})
-            if response.get("status") == "provider_error":
-                return finish("provider_error", [response], **{
-                    key: response[key] for key in ("provider_error", "summary", "recoverable", "needs_external_action")
-                    if key in response})
-            if bound_files(source_files) != before or implementation_binding() != implementation:
-                return finish("HARNESS_ERROR", ["Source/template or Harness implementation changed during independent filling"])
-            if response.get("status") != "ready" or not binding.is_file():
-                if filling == 0:
-                    prompt += "\nThe last turn did not deliver a ready binding.py. Correct the binding and return ready."
-                    continue
-                technical = config["mode"] != "free" or response.get("status") == "ready"
-                return finish("EVIDENCE_REQUIRED" if technical else "NEEDS_REVISION", [response],
-                              template_binding_error=technical)
-            try:
-                command("plan", {**request, "output": str(plan_file)}, flow.chrono_python, limit(900))
-                plan = read(plan_file)
-                if not plan["trials"]:
-                    return finish("NEEDS_REVISION", ["Template plan declares no trials"])
-                if config["mode"] == "free":
-                    # A free-creation template is author-declared, so its trial count follows the selected test limit.
-                    maximum = flow.construction.snapshot()["config"]["max_tests"] if flow.construction else (flow.tier.max_tasks_per_design if flow.tier else 5)
-                    if len(plan["trials"]) > maximum:
-                        return finish("NEEDS_REVISION", ["Template exceeds the selected test limit"])
-                command("precheck", {**request, "prepared": str(prepared_file),
-                                      "output": str(attempt / "binding_checks" / f"fill{filling+1:02d}"),
-                                      "step_s": min(.001, float(getattr(flow, "physics_max_step_seconds", .001)))},
-                        flow.chrono_python, limit(1800))
-                break
-            except BUDGET_ERRORS:
-                raise
-            except Exception as exc:
-                parameter_report = Path(request['parameter_diagnostics'])
-                if parameter_report.is_file() and 'ConstructorParameterError:' in str(exc):
-                    diagnosed = read(parameter_report)
-                    if diagnosed.get('status') == 'invalid_constructor_parameters':
-                        return finish('NEEDS_REVISION', diagnosed['issues'], constructor_parameter_error=True)
-                if filling:
-                    return finish("EVIDENCE_REQUIRED", [f"Reviewer binding failed technical precheck: {exc}"], template_binding_error=True)
-                prompt += f"\nThe binding's technical validation failed. Correct binding/provenance only: {exc}"
-        write_json_atomic(review_receipt, {"responses": replies, "source_bindings": before,
-                                          "requested_parameters": request["requested_parameters"],
-                                          "binding_file": str(binding), "ready": True})
-        fill_bindings = bound_files([*retained_files(binding_dir), *retained_files(template_dir), plan_file, review_receipt])
-        persist()
-        for trial in plan["trials"]:
-            flow.budget.require_available()
-            flow.publish("physics", active_test=trial["id"])
-            output = attempt / "tests" / trial["id"]
-            configured = flow.construction.snapshot()["config"]["simulation_timeout_seconds"] if flow.construction else flow.physics_timeout_seconds
-            if flow.building:
-                # Construction simulations are not charged and extend past their configured limit.
-                from .construction_limits import simulation_time_steps
-                timeout = simulation_time_steps(configured)[-1]
-            else:
-                timeout = limit(configured)
-            row = {"test_id": trial["id"], "execution_started": True, "physical_pass": False,
-                   "execution_status": "running", "assertions": [],
-                   "native_summary_file": str(output / "summary.json"),
-                   "native_csv_file": str(output / trial["id"] / "motion.csv"),
-                   "native_poses_file": str(output / trial["id"] / "body_poses.jsonl"),
-                   "geometry_audit": {"passed": False, "status": "not_run"}}
-            summaries.append(row)
-            persist()
-            started = time.monotonic()
-            try:
-                command("run", {**request, "prepared": str(prepared_file), "output": str(output),
-                                "trial": trial["id"], "step_s": min(.001, float(getattr(flow, "physics_max_step_seconds", .001)))}, flow.chrono_python, timeout)
-                native = read(output / "summary.json")["trials"][0]
-                row.update(execution_status=native["status"], assertions=native.get("checks", []),
-                           physical_pass=trial_complete(output, trial, prepared))
-                if not row["physical_pass"]:
-                    row["failure"] = native
-            except BUDGET_ERRORS as exc:
-                row.update(execution_status="BUDGET_EXHAUSTED", failure={"issues": [str(exc)]})
-                raise
-            except BoundedSubprocessError as exc:
-                row.update(execution_status="SIMULATION_TIMEOUT" if exc.code == "BOUNDED_SUBPROCESS_TIMEOUT" else "RESOURCE_ERROR",
-                           failure={"issues": [str(exc)]})
-                flow.budget.require_available()
-            except Exception as exc:
-                row.update(execution_status="HARNESS_ERROR", failure={"issues": [str(exc)]})
-            finally:
-                if flow.building and timeout is not None:
-                    from .construction_limits import simulation_extension
-                    elapsed = time.monotonic() - started
-                    row.update(simulation_wall_seconds=elapsed, **simulation_extension(configured, elapsed))
-                persist()
-        # All trials get their first opportunity before optional replay and source-motion audit.
-        for row in summaries:
-            output = attempt / "tests" / row["test_id"] / row["test_id"]
-            if not Path(row["native_poses_file"]).is_file():
-                continue
-            try:
-                command("replay", {"prepared": str(prepared_file), "poses": row["native_poses_file"],
-                                  "trial": row["test_id"], "status": row["execution_status"],
-                                  "output": str(output)}, sys.executable, limit(900))
-                assets = read(output / "replay-assets.json")
-                row["trace_file"] = str(output / "native-trace.json")
-                motion = {"id": row["test_id"], "label": row["test_id"], "load_case_id": row["test_id"],
-                          "motion_model_path": assets["model_file"], "scene_path": assets["scene_file"],
-                          "replay_path": assets["replay_file"], "motion_trace": row["trace_file"],
-                          "motion_frame_count": min(720, assets["sample_count"]),
-                          "replay_version": file_digest(Path(row["trace_file"]), drop_cache=True)}
-                motions.append(motion)
-                flow._preview(run, geometry, [], motions)
-            except BUDGET_ERRORS:
-                raise
-            except Exception as exc:
-                row["replay_error"] = str(exc)
-            if not row["physical_pass"]:
-                row["geometry_audit"] = {"passed": False, "status": "not_completed_for_rejected_test"}
-                persist()
-                continue
-            flow.publish("geometry_audit", active_test=row["test_id"])
-            try:
-                audit_file = output / "geometry-audit.json"
-                command("audit", {"prepared": str(prepared_file), "poses": row["native_poses_file"],
-                                  "output": str(audit_file)}, sys.executable, limit(1800))
-                row["geometry_audit"] = read(audit_file)
-            except BUDGET_ERRORS:
-                raise
-            except Exception as exc:
-                row["geometry_audit"] = {"passed": False, "status": "audit_error", "issues": [str(exc)]}
-            persist()
-        _, static_errors = load_registered_static_evidence(flow.project, source)
-        if static_errors:
-            return finish("NEEDS_REVISION", static_errors)
-        if (bound_files(source_files) != before or bound_files(fill_bindings) != fill_bindings
-                or implementation_binding() != implementation):
-            return finish("HARNESS_ERROR", ["Source, filled template or implementation changed during validation"])
-        technical = [row for row in summaries if row.get("execution_status") in
-                     {"binding_or_execution_error", "assessment_error", "HARNESS_ERROR"}
-                     and not source_model_failure(row) and not numerical_execution_failure(row)]
-        if technical:
-            return finish("EVIDENCE_REQUIRED", ["Template binding or assessment requires technical repair", *technical],
-                          template_binding_error=True)
-        numerical_failures = [row for row in summaries if numerical_execution_failure(row)]
-        if numerical_failures:
-            return finish("NEEDS_REVISION", ["Native execution did not converge; no physical verdict is available. "
-                          "Revise the source model or execution while retaining the task and solver acceptance gates",
-                          *numerical_failures], numerical_failure_unresolved=True)
-        source_failures = [row for row in summaries if source_model_failure(row)]
-        if source_failures:
-            return finish("NEEDS_REVISION", ["Authored equivalent model violated its domain or connection requirements; "
-                          "revise the source model or operation using justified source parameters", *source_failures])
-        success = len(summaries) == len(plan["trials"]) and all(
-            row["physical_pass"] and row["geometry_audit"].get("passed") is True for row in summaries)
-        if flow.state.get("first_pass_handoff"):
-            return finish("NEEDS_REVISION", ["First test coverage retained; author completion is still required"])
-        return finish("PASS" if success else "NEEDS_REVISION",
-                      [] if success else ["Template tasks or original-source motion checks did not pass"])
-    except BUDGET_ERRORS as exc:
-        return finish("BUDGET_EXHAUSTED", [str(exc)])
-    except DeliveryError as exc:
-        # Same rule as the direct-scene path: the author fixes its delivery; only a capability gap is the Harness's.
-        return finish("HARNESS_ERROR" if str(exc).startswith("CAPABILITY_GAP:") else "NEEDS_REVISION", [str(exc)])
-    except Exception as exc:
-        return finish("HARNESS_ERROR", [f"{type(exc).__name__}: {exc}"])
+        return prompt
+
+    def binding_limit(self):
+        # With the protocol binding the two fillings share the 40 minutes of one binding. Only the
+        # binder's own turns count, not the Harness plan and precheck between them.
+        return self.limit(max(0.0, BINDING_SECONDS - self.filling_seconds) if self.protocol_binding else BINDING_SECONDS)
+
+    def obtain_binding(self, filling, context, feedback):
+        if self.prompt is None:
+            self.prompt = self.filling_prompt(context)
+        if feedback:
+            self.prompt += feedback
+        filling_started = time.monotonic()
+        # Interrupted and continued turns are logged in the same list the evaluation writes to the receipt.
+        response = review_turn(self.flow, context["binding_dir"], self.prompt, self.binding_limit, context["replies"])
+        self.filling_seconds += time.monotonic() - filling_started
+        return response
+
+    def binding_failure(self, response):
+        if (self.protocol_binding and turn_time_limit(response)
+                and BINDING_SECONDS - self.filling_seconds < REVIEW_MIN_CONTINUE_SECONDS):
+            # The binding's own 40 minutes are used up (not the project budget, not a request timeout).
+            # Final: not a provider failure to retry on the same design. The constructor gets it as the
+            # outcome of this evaluation; a later submission has a new binding.
+            return ("EVIDENCE_REQUIRED", [BINDING_TIME_LIMIT_ISSUE, response],
+                    {"template_binding_error": True, "binding_time_limit": True})
+        return None
+
+
+def run_revision(flow):
+    config = modes.settings(flow.project)
+    run = flow.project / "runs" / f"r{flow.state['revision']:02d}"
+    root = run / "template_runs"
+    root.mkdir(exist_ok=True)
+    index = max([int(p.name[1:]) for p in root.glob("a[0-9]*") if p.name[1:].isdigit()] + [0]) + 1
+    attempt = root / f"a{index:03d}"
+    attempt.mkdir()
+    return evaluation.evaluate(ProjectHost(flow, config, run, attempt))
 
 
 def publication_valid(value, run):

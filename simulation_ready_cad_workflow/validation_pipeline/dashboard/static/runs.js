@@ -32,14 +32,14 @@
     criteria: "绑定任务", author: "作者建模", author_followup: "作者修订", construction: "作者建模",
     geometry: "准备几何", template_review: "审核填写测试", physics: "物理仿真", geometry_audit: "运动几何审计",
     harness_repair: "等待修复", revision_needed: "等待修订", evidence_collection: "补充证据",
-    budget_exhausted: "预算用完", provider_error: "Agent 服务异常", recovery_wait: "等待 Agent 服务恢复", complete: "已完成", stopped: "已停止", interrupted: "已中断",
+    budget_exhausted: "预算用完", provider_error: "Agent 服务异常", complete: "已完成", stopped: "已停止", interrupted: "已中断",
   };
   const RESULTS = {
     PASS: "通过", NEEDS_REVISION: "需要修改", HARNESS_ERROR: "Harness 错误", EVIDENCE_REQUIRED: "需要补充证据",
     BUDGET_EXHAUSTED: "预算用完", ACTIVE_BUDGET_EXHAUSTED: "预算用完", SIMULATION_TIMEOUT: "仿真超时", provider_error: "Agent 服务异常",
     INCOMPLETE_EVIDENCE: "证据不完整",
   };
-  const PROVIDERS = { codex: "Codex CLI", codex_app: "Codex App", claude_code: "Claude Code", cursor: "Cursor", kimi: "Kimi", anthropic: "Anthropic API" };
+  const PROVIDERS = { codex: "Codex CLI", codex_app: "Codex App", claude_code: "Claude Code", claude: "Claude Code", cursor: "Cursor", kimi: "Kimi", anthropic: "Anthropic API" };
   const TIERS = { light: "轻量", medium: "标准", high: "完整" };
 
   let data = null;
@@ -200,7 +200,7 @@
     if (canAct() && run.can_resume) actions.push(`<button type="button" data-action="resume" data-project="${esc(run.project)}">继续</button>`);
     const open = openTasks.has(run.project) ? "open" : "";
     return `<article class="run-card ${run.project === focus ? "is-focus" : ""}" data-status="${esc(run.status)}" data-run="${esc(run.project)}">
-      <header><a href="${esc(projectHref(run))}" translate="no">${esc(run.project)}</a><span class="run-badge" data-status="${esc(run.status)}">${esc(STATUS[run.status] || run.status)}</span></header>
+      <header><a href="${esc(projectHref(run))}" translate="no">${esc(run.project)}</a><span class="run-badge" data-status="${esc(run.status)}">${esc(STATUS[run.status] || run.status)}</span>${run.unsandboxed ? '<span class="run-badge no-sandbox">无沙箱</span>' : ""}</header>
       <div class="run-meta">${agentLine(run)}</div>
       ${motionBlock(run)}
       ${floatingBlock(run)}

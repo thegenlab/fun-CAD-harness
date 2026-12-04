@@ -94,9 +94,7 @@ class ConstructionAuditTests(unittest.TestCase):
         from ..slim_harness.construction_budget import BudgetConfig
         from ..slim_harness.construction_limits import run_simulation_bounded
         test={'id':'load','duration_s':1}
-        # Without extensions, so the native limit is exactly the configured one.
-        with patch(PREFIX+'construction_limits.run_bounded_subprocess',return_value=BoundedSubprocessResult(0,b'',b'')) as launch, \
-                patch(PREFIX+'construction_limits.SIMULATION_EXTENSION_CEILING_SECONDS',0.):
+        with patch(PREFIX+'construction_limits.run_bounded_subprocess',return_value=BoundedSubprocessResult(0,b'',b'')) as launch:
             run_simulation_bounded(['/fixture/chrono'],scene={'tests':[test]},geometry={'bodies':[]},test=test,
                 policy=BudgetConfig(audit_timeout_seconds=600),remaining_seconds=1200,cwd=self.root,env={})
         self.assertEqual(launch.call_args.kwargs['timeout_seconds'],180)

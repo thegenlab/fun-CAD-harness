@@ -25,9 +25,9 @@ VERIFIER_ID = "alarm_clock_f7_static_delivery_v1"
 REGISTRATION_FILE = "static-delivery-registration.json"
 F7 = {
     "id": "F7", "kind": "function",
-    "statement": "交付建模源文件、完整闹钟的 STEP 装配、零件及连接关系说明，以及简要操作说明。",
-    "source_quote": "请交付建模源文件、STEP 装配、零件及连接关系说明，以及简要操作说明。",
-    "verification": "确认源文件和 STEP 装配可用相应工具打开；核对说明与装配中的零件及连接关系相符，操作说明涵盖上弦、调整当前时间、设置闹铃和关闭铃声。",
+    "statement": "Deliver the modeling source file, a STEP assembly of the complete alarm clock, a description of parts and connection relationships, and brief operating instructions.",
+    "source_quote": "Please deliver the modeling source file, STEP assembly, a description of parts and connection relationships, and brief operating instructions.",
+    "verification": "Confirm that the source file and STEP assembly can be opened with the corresponding tools; check that the description matches the parts and connection relationships in the assembly, and that the operating instructions cover winding, adjusting the current time, setting the alarm and turning off the ringing.",
 }
 
 

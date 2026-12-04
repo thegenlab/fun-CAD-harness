@@ -70,7 +70,9 @@ def build_file(source: Path, output: Path) -> dict:
         if relative in {"scene.json", "parts.json"} or relative.startswith("body-"):
             raise ValueError(f"Source dependency conflicts with generated geometry: {relative}")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.resolve() != path: shutil.copy2(path, target)
+        # A read-only staged source keeps its mode through copy2; an identical copy needs no rewrite.
+        if target.resolve() != path and not (target.is_file() and target.read_bytes() == path.read_bytes()):
+            shutil.copy2(path, target)
         sources.append(relative)
     groups = {}
     inventory = []

@@ -1,5 +1,6 @@
 """Real small STEP rebuilds; no printing, model calls, or mechanical verdict."""
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from ..slim_harness.asset import build_file
-from ..slim_harness.cli import create_project
+from ..slim_harness.cli import CODE_ROOT, create_project
 from ..slim_harness.static_delivery import digest,write
 from ..slim_harness.step_delivery import ensure_step_delivery,load_registered_step_evidence,refresh_registered_step_delivery
 from ..slim_harness.print_delivery import load_registered_static_evidence,is_static_delivery_criterion
@@ -23,6 +24,11 @@ def build():return Asset(parts={name:Part(shape,body='one_body',role='fixed') fo
 
 class StepDeliveryTests(unittest.TestCase):
     def setUp(self):
+        # Rebuild the fixture model with the bounded local execution profile.
+        self.enterContext(patch("simulation_ready_cad_workflow.validation_pipeline.slim_harness.execution.formal_sandbox_required",
+                                return_value=False))
+        # The installed launcher puts the Harness on the child's path even in another workspace.
+        self.enterContext(patch.dict(os.environ, {"PYTHONPATH": str(CODE_ROOT)}))
         import build123d as b
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.workspace=Path(self.temp.name)

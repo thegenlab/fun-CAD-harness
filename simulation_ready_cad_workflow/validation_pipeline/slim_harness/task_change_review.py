@@ -15,7 +15,7 @@ from .budget import ActiveBudgetExhausted,BudgetedWorker
 
 REVIEW_SOFT_SECONDS={"light":60.,"medium":120.,"high":180.}
 REVIEW_GRACE_SECONDS=60.
-TIME_REMINDER="审核时间已到。请立即基于已查看的材料给出结论；尚未完成的部分明确列为不确定。不要重新开始或继续扩大审核。"
+TIME_REMINDER="Review time is up. Immediately give a conclusion based on the material already examined; list the parts not yet completed explicitly as uncertain. Do not restart or continue to expand the review."
 CHANGE_REVIEW_SCHEMA={"type":"object","additionalProperties":False,
     "required":["conclusion","issues","evidence_paths"],"properties":{
         "conclusion":{"type":"string"},
@@ -81,7 +81,7 @@ def run_change_review(reviewer,workspace,prompt,outdir,*,tier_name=None,budget=N
         "reminder_count":0,"reminder_method":"interrupt_then_resume_same_independent_session",
         "in_place_steer":False,"phases":[],"raw_output":""}
     raw_parts=[]
-    policy=f"审核agent每次最多审核 {soft/60:g} min，到时间强行出结论。审核仅提供意见，由作者决定是否接受仿真任务变更。"
+    policy=f"The review agent reviews at most {soft/60:g} min, and is forced to give a conclusion when time is up. The review only provides opinions; the author decides whether to accept the simulation task change."
     previous_controller=getattr(reviewer,"budget_controller",None)
     reviewer.budget_controller=None  # Review caps are wall time, not simulation limits.
     active_started=None

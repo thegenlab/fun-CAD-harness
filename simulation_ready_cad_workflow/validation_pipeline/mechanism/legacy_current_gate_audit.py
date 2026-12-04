@@ -322,17 +322,17 @@ def build_report(
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# 旧机械在当前 Harness 门槛下的只读审计",
+        "# Read-only audit of old mechanisms against the current Harness gates",
         "",
-        "本报告只读取已有 plan、trace、证书和已生成的抽样实体审查；没有重跑 PyChrono，也没有改写任何历史运行产物。",
+        "This report only reads existing plans, traces, certificates and already generated sampled solid reviews; PyChrono was not re-run, and no historical run artifact was rewritten.",
         "",
-        "| 运行 | 历史状态 | 物理轨迹 | 抽样实体审查 | 最大穿入 | Collider 保真 | 类型化目标 | 零件级接触 | 理想参考 | 当前证书需重跑物理 |",
+        "| Run | Historical status | Physical trajectory | Sampled solid review | Max penetration | Collider fidelity | Typed target | Part-level contact | Ideal reference | Current certificate needs physics re-run |",
         "|---|---|---:|---|---:|---|---|---|---:|---|",
     ]
     for item in report.get("cases") or []:
         if item.get("status") == "SKIPPED_BY_SCOPE":
             lines.append(
-                f"| {item['run_name']} | 按范围跳过 | — | 未读取 | — | — | — | — | — | 否（未判定） |"
+                f"| {item['run_name']} | Skipped by scope | - | Not read | - | - | - | - | - | No (not judged) | |"
             )
             continue
         audit = item["sampled_physical_legality"]
@@ -348,21 +348,21 @@ def render_markdown(report: dict[str, Any]) -> str:
                     item["historical_run_status"],
                     str(item["physical_trace_count"]),
                     (
-                        f"{audit['passed_trace_count']}/{audit['trace_count']} 通过"
+                        f"{audit['passed_trace_count']}/{audit['trace_count']} Through"
                         if audit["recorded"]
-                        else "未记录"
+                        else "Not recorded"
                     ),
                     "—" if maximum is None else f"{maximum:.3f} mm",
-                    "通过" if fidelity["passed"] else "缺少当前证据",
-                    "通过" if acceptance["typed_acceptance_passed"] else "缺少当前绑定",
-                    "通过" if contact["complete"] else "缺少实体对声明",
+                    "Through" if fidelity["passed"] else "Missing current evidence",
+                    "Through" if acceptance["typed_acceptance_passed"] else "Missing current binding",
+                    "Through" if contact["complete"] else "Missing solid-pair declaration",
                     str(item["ideal_reference_trace_count"]),
                     (
-                        "是"
+                        "is"
                         if item[
                             "geometry_repair_and_physics_rerun_required_for_current_certificate"
                         ]
-                        else "先不重跑"
+                        else "Do not rerun yet"
                     ),
                 ]
             )
@@ -371,41 +371,41 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 结论",
+            "## Conclusion",
             "",
-            f"- 审计 {report.get('audited_case_count', 0)} 个案例，跳过 {report.get('skipped_case_count', 0)} 个案例。",
-            f"- 需要先修权威 CAD、再以新哈希重跑物理才能申请当前证书：{report.get('physics_rerun_required_for_current_certificate_count', 0)} 个。",
-            "- “先不重跑”不等于当前 PASS，只表示应先从已有不可变产物派生 Collider 保真、零件级接触或理想参考，避免浪费旧工作。",
-            "- 历史证书仍作为历史事实保留；没有任何旧 PASS 被升级成当前规则 PASS。",
+            f"- Audited {report.get('audited_case_count', 0)} cases, skipped {report.get('skipped_case_count', 0)} cases.",
+            f"- The authoritative CAD must be fixed first, then physics rerun with a new hash, before a current certificate can be requested: {report.get('physics_rerun_required_for_current_certificate_count', 0)} item(s).",
+            "- Do not re-run yet does not equal a current PASS; it only means Collider fidelity, part-level contact or the ideal reference should first be derived from existing immutable artifacts, to avoid wasting old work.",
+            "- Historical certificates are kept as historical facts; no old PASS was upgraded into a current-rule PASS.",
             "",
-            "## 每个案例的最小动作",
+            "## Minimal action for each case",
             "",
         ]
     )
     action_text = {
         "REPAIR_AUTHORITATIVE_CAD_THEN_NEW_FULL_RUN": (
-            "先修权威 CAD；已有抽样姿态存在非法实体穿入。几何和哈希改变后，"
-            "若要申请当前证书，必须在新运行目录重跑真实物理"
+            "Fix the authoritative CAD first; the existing sampled poses contain illegal solid penetration. After the geometry and hash change,"
+            "to request a current certificate, real physics must be rerun in a new run directory"
         ),
         "RUN_DERIVED_SAMPLED_AUDIT_FIRST": (
-            "先用已有轨迹生成抽样实体审查，不重跑 PyChrono；看过派生结果后"
-            "再决定是否需要新物理运行"
+            "First generate a sampled solid review from the existing trajectory without rerunning PyChrono; after reviewing the derived results,"
+            "then decide whether a new physics run is needed"
         ),
         "DERIVE_MISSING_EVIDENCE_BEFORE_RERUN": (
-            "先从已有不可变轨迹和碰撞资产派生 Collider 保真、零件级接触和"
-            "理想参考；只有新绑定或修复几何使旧轨迹失效时才重跑物理"
+            "First derive Collider fidelity, part-level contact and"
+            "ideal reference from the existing immutable trajectory and collision assets; rerun physics only when a new binding or repaired geometry invalidates the old trajectory"
         ),
-        "CURRENT_GATES_RECORDED": "当前证据类别已记录并通过",
+        "CURRENT_GATES_RECORDED": "Current evidence categories recorded and passed",
     }
     for item in report.get("cases") or []:
         if item.get("status") == "SKIPPED_BY_SCOPE":
-            detail = "按用户范围跳过，未读取 Kimi 剪叉运行目录。"
+            detail = "Skipped per user scope; the Kimi scissor-lift run directory was not read."
         else:
             detail = action_text.get(
                 item.get("recommended_action"),
-                "按 JSON 报告中的缺口逐项补齐。",
+                "Fill in the gaps one by one according to the JSON report.",
             )
-        lines.append(f"- **{item['run_name']}**：{detail}")
+        lines.append(f"- **{item['run_name']}**: {detail}")
     lines.append("")
     return "\n".join(lines)
 

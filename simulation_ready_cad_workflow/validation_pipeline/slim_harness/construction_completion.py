@@ -182,7 +182,7 @@ def _test_evidence(request_path,geometry,tests,formal,scene_units):
     cost=(_read(request_path.parent/'construction-cost.json')
           or _read(request_path.parent/'construction-simulation.json'))
     scope=(trace.get('validation_scope') or request.get('scene',{}).get('validation_scope')
-           or geometry.get('validation_scope') or {'mode':'rigid_original','display_name':'原始刚体模型；证据完整性见逐项状态'})
+           or geometry.get('validation_scope') or {'mode':'rigid_original','display_name':'original rigid body model; for evidence completeness see the per-item status'})
     finished=Path(trace_path).is_file()
     return {'test_id':identifier,'physical_pass':trace.get('physical_pass') is True,
         'execution_status':'finished' if finished else 'interrupted_or_incomplete',
@@ -260,7 +260,10 @@ def _template_summary(project,run,design,state,budget,files,cad_files,reason,sup
 
 
 def _uses_selected_template(project):
-    return _read(project/'mode.json').get('mode')=='free'
+    from .modes import MODES, arm_of
+    config=_read(project/'mode.json')
+    return (config.get('mode') in MODES and arm_of(config) is None
+            and (config.get('mode')=='free' or bool(config.get('template_file'))))
 
 
 def write_completion_summary(project,*,reason='',result=None):
@@ -384,15 +387,15 @@ def _publish_summary(project,summary):
     tests=range(summary['planned_test_count'])
     write_json_atomic(project/'completion_summary.json',summary)
     usage=summary['model_usage'];totals=usage.get('reported_totals') or {}
-    lines=[f'# {project.name} — 构建完成度总结','',f'状态：{status}。终止原因：{summary["stop_reason"]}',
-        f'有效工作：{budget["active_seconds"]/60:.2f} / {budget["total_seconds"]/60:.0f} 分钟；不计入预算的仿真/等待/安装：{budget["excluded_seconds"]/60:.2f} 分钟。',
-        f'已验证完成：{done}/{len(tasks)}；已有执行证据：{tested}/{len(tasks)}；计划测试：{len(tests)}。',
-        f'模型用量：input {int(totals.get("input_tokens") or 0)} / output {int(totals.get("output_tokens") or 0)} / 合计 {int(usage.get("total_tokens") or 0)}（{int(usage.get("calls") or 0)} 次调用，{int(usage.get("calls_without_reported_usage") or 0)} 次未报）。','',
-        '| 任务 | 完成度 | 设计 | 测试与未完成原因 |','|---|---|---|---|']
+    lines=[f'# {project.name} - Construction completion summary','',f'Status: {status}. Stop reason: {summary["stop_reason"]}',
+        f'Effective work: {budget["active_seconds"]/60:.2f} / {budget["total_seconds"]/60:.0f} minutes; excluded waiting/installation: {budget["excluded_seconds"]/60:.2f} minutes.',
+        f'Verified complete: {done}/{len(tasks)}; with execution evidence: {tested}/{len(tasks)}; planned tests: {len(tests)}. ',
+        f'Model usage: input {int(totals.get("input_tokens") or 0)} / output {int(totals.get("output_tokens") or 0)} / total {int(usage.get("total_tokens") or 0)}({int(usage.get("calls") or 0)} calls, {int(usage.get("calls_without_reported_usage") or 0)} unreported).','',
+        '| Task | Completion | Design | Tests and reason for incompleteness |','|---|---|---|---|']
     for t in tasks:
         esc=lambda s:str(s).replace('|','/').replace('\n',' ')
         lines.append('| '+' | '.join(esc(v) for v in (t['description'],t['completion_status'],t['design_status'],t['reason']))+' |')
-    lines+=['','## 证据与资产','',*[f'- `{p}`' for p in files[:60]],'','## 后续措施','',*summary['recommendations'],
-        '', '测试的近似范围、失败和逐项执行证据见同目录 completion_summary.json。部分完成不等于物理验收通过。']
+    lines+=['','## Evidence and assets','',*[f'- `{p}`' for p in files[:60]],'','## Follow-up actions','',*summary['recommendations'],
+        '', 'For the approximate scope of tests, failures and per-item execution evidence see completion_summary.json in the same directory. Partial completion does not equal physical acceptance passing.']
     (project/'completion_summary.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
     return summary

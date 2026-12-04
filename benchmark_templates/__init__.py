@@ -1,1 +1,1 @@
-"""机械 Benchmark 的公共执行代码与家族模板。"""
+"""Common execution code and family templates for the mechanical Benchmark."""

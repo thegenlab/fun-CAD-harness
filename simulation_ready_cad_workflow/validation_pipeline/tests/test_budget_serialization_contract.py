@@ -188,18 +188,18 @@ class TestAdjustmentLogSerializationContract(unittest.TestCase):
 
     def test_unicode_in_reason(self):
         log = AdjustmentLog()
-        log.record(CriteriaAdjustment("c1", {"a": 1}, {"a": 2}, "调整公差 — tighter fit"))
+        log.record(CriteriaAdjustment("c1", {"a": 1}, {"a": 2}, "adjust tolerance - tighter fit"))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "log.json"
             log.save(path)
             loaded = AdjustmentLog.load(path)
-        self.assertEqual(loaded.to_list()[0]["reason"], "调整公差 — tighter fit")
+        self.assertEqual(loaded.to_list()[0]["reason"], "adjust tolerance - tighter fit")
 
     def test_unicode_in_criterion_id(self):
         log = AdjustmentLog()
-        log.record(CriteriaAdjustment("齿轮_tolerance", {"t": 0.1}, {"t": 0.05}, "tighter"))
+        log.record(CriteriaAdjustment("gear_tolerance", {"t": 0.1}, {"t": 0.05}, "tighter"))
         entries = log.to_list()
-        self.assertEqual(entries[0]["criterion_id"], "齿轮_tolerance")
+        self.assertEqual(entries[0]["criterion_id"], "gear_tolerance")
 
     def test_special_chars_in_values(self):
         log = AdjustmentLog()

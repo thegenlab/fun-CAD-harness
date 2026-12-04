@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.bpf
+apply-seccomp
+/build/
+/out/
+/wrappers/

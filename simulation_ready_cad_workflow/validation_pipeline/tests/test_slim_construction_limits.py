@@ -17,7 +17,7 @@ import trimesh
 from ..slim_harness.construction_budget import BudgetConfig, initialize_budget
 from ..slim_harness.construction_limits import (
     ConstructionLimitError, ConstructionLimits, check_geometry_counts,
-    scene_preflight, simulation_extension, simulation_preflight, simulation_time_steps, run_simulation_bounded, workload_key,
+    scene_preflight, simulation_preflight, run_simulation_bounded, workload_key,
 )
 from ..slim_harness.geometry import prepare_geometry
 
@@ -31,10 +31,6 @@ class ConstructionLimitsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.policy = ConstructionLimits(simulation_timeout_seconds=.2)
-        # Most cases need the configured limit to be the hard limit.
-        ceiling = patch(PREFIX + "construction_limits.SIMULATION_EXTENSION_CEILING_SECONDS", 0.)
-        ceiling.start()
-        self.addCleanup(ceiling.stop)
 
     def scene(self, root=None, count=2):
         root = root or self.root
@@ -101,9 +97,8 @@ class ConstructionLimitsTests(unittest.TestCase):
         self.assertEqual("SIMULATION_COMPLEXITY_EXCEEDS_TIMEOUT", raised.exception.code)
         changed = {**measurement, "workload_key": "different-scene", "proven_minimum_seconds": 1,
                    "lower_bound_basis": "does not apply"}
-        # Simulation time is not charged, so a nearly spent budget does not shorten the run.
         result = simulation_preflight(scene, geometry, test, self.policy, measurements=[changed], remaining_seconds=.05)
-        self.assertEqual(.2, result["effective_timeout_seconds"])
+        self.assertEqual(.05, result["effective_timeout_seconds"])
         self.assertNotIn("estimated_wall_seconds", result)
         finer = simulation_preflight(scene, geometry, {**test, "step_s": .0001}, self.policy)
         self.assertEqual(20000, finer["estimated_step_count"])
@@ -227,43 +222,6 @@ print(result['test_id'])
         self.assertLess(value["elapsed_seconds"], 3)
         time.sleep(1.1)
         self.assertFalse(marker.exists())
-
-    def test_limit_extends_to_twice_then_thirty_minutes(self):
-        with patch(PREFIX + "construction_limits.SIMULATION_EXTENSION_CEILING_SECONDS", 1800.):
-            self.assertEqual([(300., 600., 1800.), (600., 1200., 1800.), (1200., 1800.), (1800.,), (3600.,)],
-                             [simulation_time_steps(seconds) for seconds in (300, 600, 1200, 1800, 3600)])
-            self.assertEqual([None, 1200., 1800., 1800.],
-                             [simulation_extension(600, elapsed)["extended_to_seconds"] for elapsed in (599, 900, 1500, 1800.5)])
-
-    def test_unfinished_simulation_keeps_running_until_the_extended_limit(self):
-        policy = ConstructionLimits(simulation_timeout_seconds=.3)
-        with patch(PREFIX + "construction_limits.SIMULATION_EXTENSION_CEILING_SECONDS", 3.):
-            report = self.root / "extended.json"
-            result = run_simulation_bounded([sys.executable, "-c", "import time; time.sleep(1)"], scene={}, geometry={},
-                                            test={"id": "slow"}, policy=policy, report_path=report)
-            self.assertEqual(0, result.returncode)
-            value = json.loads(report.read_text())
-            self.assertEqual(("finished", .3, [.3, .6, 3.], 3., 3.),
-                             (value["status"], value["configured_timeout_seconds"], value["timeout_steps_seconds"],
-                              value["extended_to_seconds"], value["effective_timeout_seconds"]))
-            started = time.monotonic()
-            with self.assertRaises(ConstructionLimitError) as raised:
-                run_simulation_bounded([sys.executable, "-c", "import time; time.sleep(20)"], scene={}, geometry={},
-                                       test={"id": "hang"}, policy=policy)
-            self.assertEqual(("SIMULATION_HARD_TIMEOUT", 3.), (raised.exception.code, raised.exception.details["effective_timeout_seconds"]))
-            self.assertGreaterEqual(time.monotonic() - started, 3)
-
-    def test_simulation_wall_time_is_excluded_from_the_construction_budget(self):
-        project = self.root / ".runtime_runs/projects/excluded"
-        project.mkdir(parents=True)
-        budget = initialize_budget(project, BudgetConfig(hours=1))
-        with budget.activity("workflow"):
-            run_simulation_bounded([sys.executable, "-c", "import time; time.sleep(1.5)"], scene={}, geometry={},
-                                   test={"id": "free"}, policy=ConstructionLimits(simulation_timeout_seconds=10),
-                                   history_dir=project / "construction-simulations")
-        snapshot = budget.snapshot()
-        self.assertGreater(snapshot["excluded_by_reason"]["simulation"], 1.2)
-        self.assertLess(snapshot["active_seconds"], snapshot["wall_seconds"] - 1.2)
 
     def test_successful_bounded_process_preserves_outputs(self):
         result = run_simulation_bounded([sys.executable, "-c", "print('native evidence')"],

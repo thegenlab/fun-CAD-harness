@@ -275,7 +275,7 @@ class ConstructionCompletionTests(unittest.TestCase):
         self.assertEqual(usage['calls'],1)
         self.assertEqual(usage['calls_without_reported_usage'],0)
         text=(self.project/'completion_summary.md').read_text(encoding='utf-8')
-        self.assertIn('模型用量：input 180 / output 80 / 合计 260',text)
+        self.assertIn('Model usage: input 180 / output 80 / total 260',text)
 
     def test_live_snake_case_usage_is_summed(self):
         turn=self.project/'worker_turns/t001_author'

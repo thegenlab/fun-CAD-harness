@@ -27,7 +27,8 @@ class CodexCompletionTests(unittest.TestCase):
                 Path(command[command.index('-o') + 1]).write_text(json.dumps(response if valid_response else {}))
                 return Mock(returncode=exit_code, stdin=None, poll=Mock(return_value=exit_code))
             watch = Mock(arrivals=[])
-            with patch(MODULE + 'subprocess.Popen', side_effect=launch), patch(MODULE + 'TokenWatch', return_value=watch):
+            with patch(MODULE + 'ProcessContainment'), patch(MODULE + 'subprocess.Popen', side_effect=launch), \
+                    patch(MODULE + 'TokenWatch', return_value=watch):
                 return CodexCliWorker.run_turn.__wrapped__(CodexCliWorker(), root, 'fixture', root/'turn', 5)
 
     def test_completed_valid_response_survives_recovered_connection_error(self):

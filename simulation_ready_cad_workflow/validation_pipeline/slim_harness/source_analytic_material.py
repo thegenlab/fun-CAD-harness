@@ -132,13 +132,13 @@ separately. Every candidate must pass the same exact zero-missing-volume test.
 
     capsules = []
     for group in groups:
-        # 原整组候选成功时原样保留，包括被其它材料遮住的连续长轴。
+        # When the original whole-group candidate succeeds, keep it as is, including a continuous long shaft hidden by other materials.
         candidate = contained_candidate(group)
         if candidate is not None:
             capsules.append(candidate)
             continue
-        # 整组失败后只按暴露区间实际相交/相接分组，不用容差跨越空隙。
-        # 每一组仍需通过同一严格 Cut，不能把空腔或缺料当成支承材料。
+        # After the whole group fails, group only by actual intersection/touching of the exposed intervals, without using tolerance to bridge gaps.
+        # Each group must still pass the same strict Cut; a cavity or missing material must not be treated as support material.
         components = []
         for interval, face in sorted(zip(group['intervals'], group['faces'])):
             if not components or interval[0] > components[-1]['upper']:
@@ -148,7 +148,7 @@ separately. Every candidate must pass the same exact zero-missing-volume test.
             component['intervals'].append(interval)
             component['faces'].append(face)
         if len(components) == 1:
-            continue  # 同一区间已经失败，不重复求解同一个布尔运算。
+            continue  # The same interval has already failed; do not solve the same Boolean operation again.
         for component in components:
             candidate = contained_candidate({**group, 'intervals': component['intervals'],
                                              'faces': component['faces']})

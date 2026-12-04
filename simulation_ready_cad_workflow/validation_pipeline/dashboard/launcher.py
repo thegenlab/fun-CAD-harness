@@ -22,25 +22,27 @@ import time
 import uuid
 
 from ..mechanism.io import write_json_atomic
+from ..slim_harness import bench_setup, host_mode
+from .preview_service import resolve_cad_python
 
 CODE_ROOT = Path(__file__).resolve().parents[3]
 MODULE = "simulation_ready_cad_workflow.validation_pipeline.slim_harness"
 SLIM_SCHEMA = "slim_harness_workflow_v1"
 # Per-simulation wall-time caps offered in the GUI, in seconds.
 SIMULATION_TIMEOUTS = (60, 180, 300, 600, 900, 1200)
-EXPERIMENTAL_PROVIDERS = frozenset({"codex_app", "cursor", "kimi"})
+CUSTOM_KEYS = ("notes", "allow_equivalent_models", "unlimited_time", "experiment_arm")
+EXPERIMENTAL_PROVIDERS = frozenset({"cursor", "kimi"})
 START_WAIT_SECONDS = 30.0
 STOP_ESCALATE_SECONDS = 100.0
 # provider -> (CLI on PATH, login probe, credential variables that replace the login)
 AGENTS = {
     "codex": ("codex", ("login", "status"), ("OPENAI_API_KEY",)),
-    "codex_app": ("codex", ("login", "status"), ("OPENAI_API_KEY",)),
+    "claude": ("claude", ("auth", "status"), ("ANTHROPIC_API_KEY",)),
     "claude_code": ("claude", ("auth", "status"), ("ANTHROPIC_API_KEY",)),
-    "anthropic": (None, None, ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")),
     "cursor": ("cursor-agent", None, ()),
     "kimi": ("kimi", None, ()),
 }
-_FIELDS = frozenset({"mode", "project", "task", "provider", "model", "reasoning", "tier",
+_FIELDS = frozenset({"mode", "project", "task", "family", "custom", "provider", "model", "reasoning", "tier",
                      "budget_hours", "simulation_timeout_seconds", "chrono_python",
                      "reviewer_provider", "reviewer_model", "reviewer_reasoning"})
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,127}")
@@ -59,10 +61,6 @@ class LaunchError(ValueError):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def _python() -> str:
-    return os.environ.get("SIMREADY_CAD_PYTHON") or sys.executable
 
 
 def _environment() -> dict[str, str]:
@@ -120,12 +118,86 @@ def _project_id(value) -> str:
     return project
 
 
-def _providers() -> list[dict]:
-    from ..cold_start.worker_factory import WORKER_PROVIDERS, default_worker_model, normalize_worker_provider
-    return [{"id": name, "default_model": default_worker_model(name),
-             "default_reasoning": "high" if name == "codex" else "medium",
-             "experimental": name in EXPERIMENTAL_PROVIDERS}
-            for name in WORKER_PROVIDERS if normalize_worker_provider(name) == name]
+def apply_installation() -> dict | None:
+    installation = bench_setup.apply_environment()
+    # A dashboard started with python -m needs the same adapter modules as the setup launcher.
+    adapter_dirs = [row["module_path"] for row in (installation or {}).get("agents", {}).values() if row.get("module_path")]
+    if adapter_dirs:
+        sys.path.extend(path for path in adapter_dirs if path not in sys.path)
+        inherited = os.environ.get("PYTHONPATH", "").split(os.pathsep)
+        os.environ["PYTHONPATH"] = os.pathsep.join(dict.fromkeys(filter(None, [*inherited, *adapter_dirs])))
+    return installation
+
+
+def _host_provider(provider: str, workspace: Path) -> str:
+    from ..cold_start.worker_factory import normalize_worker_provider
+    if provider in {"claude", "claude_code"}:
+        provider = "claude_code" if host_mode.unsandboxed(workspace) else "claude"
+    return normalize_worker_provider(provider, workspace)
+
+
+def _agents(workspace: Path) -> dict:
+    """Map create's provider names to setup records (None for CLIs found on PATH)."""
+    setup = apply_installation()
+    records = setup.get("agents", {}) if setup is not None else dict.fromkeys(bench_setup.AGENTS)
+    agents = {}
+    for name, record in records.items():
+        if name == "oracle":
+            continue
+        provider = (record or {}).get("client") or bench_setup.AGENTS.get(name, name)
+        provider = _host_provider(provider, workspace)
+        if setup is not None or (provider in AGENTS and shutil.which(AGENTS[provider][0])):
+            agents[provider] = record
+    return agents
+
+
+def _providers(agents: dict, workspace: Path) -> list[dict]:
+    from ..cold_start.worker_factory import default_worker_model
+    providers = []
+    for name in sorted(agents, key=lambda name: (name != "codex", name)):
+        try:
+            model = default_worker_model(name, workspace=workspace)
+        except ValueError:
+            # An installed adapter may require an explicit model.
+            model = ""
+        providers.append({"id": name, "default_model": model,
+                          "default_reasoning": "high" if name in {"codex", "dsh"} else "medium",
+                          "experimental": agents[name] is None and name in EXPERIMENTAL_PROVIDERS})
+    return providers
+
+
+def _require_sandbox(workspace: Path) -> None:
+    try:
+        host_mode.refuse_benchmark(workspace)
+    except host_mode.BenchmarkNeedsSandbox as exc:
+        raise LaunchError("BENCHMARK_NEEDS_SANDBOX", str(exc), 403) from exc
+
+
+def _can_resume_on_host(workspace: Path, state: dict, project: Path) -> bool:
+    if not host_mode.native_windows():
+        return True
+    request = state.get("request") or {}
+    # mode.json also exists in projects interrupted before the request was updated.
+    mode = _read(project / "mode.json").get("mode") or request.get("mode")
+    if mode != "free" or request.get("delivery_mode", "create") != "create":
+        return False
+    from ..slim_harness.modes import check_run_host
+    try:
+        check_run_host(workspace, project=project)
+    except (host_mode.BenchmarkNeedsSandbox, ValueError, OSError):
+        return False
+    return True
+
+
+def _families(workspace: Path) -> list[dict]:
+    from ..slim_harness.modes import benchmark_data_available
+    if not benchmark_data_available(workspace):
+        return []
+    root = workspace / "benchmark_templates"
+    entries = _read(root / "prompts" / "catalog.json").get("families") or []
+    return [{"id": entry["family_id"], "title": entry.get("title_en") or entry["family_id"]} for entry in entries
+            if (root / "families" / f"{entry['family_id']}.py").is_file()
+            and (root / "requirements" / f"{entry['family_id']}.json").is_file()]
 
 
 def _examples() -> list[dict]:
@@ -146,8 +218,8 @@ def _models() -> dict[str, list[dict]]:
                             if isinstance(level, dict) and level.get("effort")]}
              for item in _read(cache).get("models") or []
              if isinstance(item, dict) and item.get("slug") and item.get("visibility", "list") == "list"]
-    return {"codex": codex, "codex_app": codex,
-            "claude_code": [{"id": model, "label": model, "reasoning": []} for model in CLAUDE_CODE_MODELS]}
+    claude = [{"id": model, "label": model, "reasoning": []} for model in CLAUDE_CODE_MODELS]
+    return {"codex": codex, "claude": claude, "claude_code": claude}
 
 
 def _probe(argv, timeout: float) -> tuple[int | None, str]:
@@ -166,7 +238,13 @@ def _python_check(python: str | None, modules: tuple[str, ...]) -> dict:
     return {"ok": code == 0, "path": python, "detail": "" if code == 0 else output[-600:]}
 
 
-def _agent_check(provider: str) -> dict:
+def _agent_check(provider: str, record: dict | None = None) -> dict:
+    if record is not None:
+        # Setup checked the private CLI and credentials. A host login probe would check another account.
+        cli = record.get("cli")
+        found = bool(cli and Path(cli).is_file())
+        return {"provider": provider, "experimental": False, "cli": cli, "cli_found": found,
+                "version": record.get("cli_version") or "", "auth": "unchecked", "ok": found or not cli}
     executable, login, keys = AGENTS.get(provider, (None, None, ()))
     item = {"provider": provider, "experimental": provider in EXPERIMENTAL_PROVIDERS, "cli": executable}
     found = shutil.which(executable) if executable else None
@@ -201,11 +279,11 @@ def _agent_check(provider: str) -> dict:
     return item
 
 
-def _run_checks(target: dict) -> None:
-    jobs = {"cad_python": lambda: _python_check(_python(), ("build123d", "OCP", "trimesh")),
+def _run_checks(target: dict, agents: dict) -> None:
+    jobs = {"cad_python": lambda: _python_check(resolve_cad_python(), ("build123d", "OCP", "trimesh")),
             "chrono_python": lambda: _python_check(os.environ.get("SIMREADY_PYCHRONO_EXECUTABLE"), ("pychrono",))}
-    for item in _providers():
-        jobs["provider:" + item["id"]] = lambda name=item["id"]: _agent_check(name)
+    for provider, record in agents.items():
+        jobs["provider:" + provider] = lambda name=provider, row=record: _agent_check(name, row)
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = {key: pool.submit(job) for key, job in jobs.items()}
         items = [{"id": key, **future.result()} for key, future in futures.items()]
@@ -213,13 +291,14 @@ def _run_checks(target: dict) -> None:
         target.update(items=items, ready=True, checked_at=_now())
 
 
-def _checks(refresh: bool) -> dict:
+def _checks(refresh: bool, agents: dict) -> dict:
     """Environment probes run once in the background; the page polls until ready."""
     with _CHECKS_LOCK:
         current = _CHECKS.get("value")
-        if current is None or (refresh and current["ready"]):
+        if current is None or agents != _CHECKS.get("agents") or (refresh and current["ready"]):
+            _CHECKS["agents"] = agents
             current = _CHECKS["value"] = {"ready": False, "items": [], "checked_at": None}
-            threading.Thread(target=_run_checks, args=(current,), name="launch-environment-checks", daemon=True).start()
+            threading.Thread(target=_run_checks, args=(current, agents), name="launch-environment-checks", daemon=True).start()
         return dict(current)
 
 
@@ -229,21 +308,24 @@ def options(workspace, *, runs_root=None, refresh: bool = False, limit: int = 4)
     from ..slim_harness.budget import TIERS, recommended_limits
     from ..slim_harness.cli import REASONING_EFFORTS
     from ..slim_harness.construction_budget import BUDGET_HOURS
+    from ..slim_harness.experiment_arm import EXPERIMENT_ARMS
     workspace = Path(workspace).resolve()
     try:
         check_workspace(workspace, runs_root)
         unavailable = None
     except LaunchError as exc:
         unavailable = {"error": exc.code, "detail": str(exc)}
+    agents = _agents(workspace)
     try:
-        execution_mode, execution_error = execution.mode(), None
+        execution_mode, execution_error = execution.mode(workspace), None
     except BoundedSubprocessError as exc:
         execution_mode, execution_error = None, str(exc)
     return {
         "unavailable": unavailable,
         "modes": list(modes.available_modes(workspace)),
+        "families": [] if host_mode.native_windows() else _families(workspace),
         "examples": _examples(),
-        "providers": _providers(),
+        "providers": _providers(agents, workspace),
         "models": _models(),
         "reasoning": list(REASONING_EFFORTS),
         # hours / simulation_timeout_seconds: the recommended limits a new run of the tier gets.
@@ -253,13 +335,24 @@ def options(workspace, *, runs_root=None, refresh: bool = False, limit: int = 4)
         "default_tier": "high",
         "budget_hours": list(BUDGET_HOURS),
         "simulation_timeouts": list(SIMULATION_TIMEOUTS),
-        "reviewer": {"default_provider": "codex", "default_reasoning": "medium", "applies_to": ["codex", "cursor"]},
+        "reviewer": {"default_provider": "codex" if "codex" in agents else None, "default_reasoning": "medium", "applies_to": ["codex", "cursor"]},
+        "custom": {"keys": list(CUSTOM_KEYS), "experiment_arms": list(EXPERIMENT_ARMS)},
         "execution": {"mode": execution_mode, "error": execution_error},
         "chrono_python": os.environ.get("SIMREADY_PYCHRONO_EXECUTABLE", ""),
         "concurrency": {"limit": limit, "active": [record["project"] for _path, record in _records(workspace) if _alive(record)]},
         "queue": queue(workspace),
-        "checks": _checks(refresh),
+        "checks": _checks(refresh, agents),
     }
+
+
+def prompt(workspace, family) -> dict:
+    workspace = Path(workspace).resolve()
+    _require_sandbox(workspace)
+    if family not in {item["id"] for item in _families(workspace)}:
+        raise LaunchError("LAUNCH_FAMILY_INVALID", "Select a registered benchmark family", 404)
+    from benchmark_templates.prompts import load_prompt
+    value = load_prompt(workspace, family)
+    return {"family_id": value["family_id"], "text": value["text"], "task_ids": value["task_ids"]}
 
 
 def _optional(body: dict, key: str, kind=str):
@@ -287,28 +380,78 @@ def _name(body: dict, key: str):
     return value
 
 
+def _custom(value, arms) -> dict:
+    if value in (None, {}):
+        return {}
+    if not isinstance(value, dict) or set(value) - set(CUSTOM_KEYS):
+        raise LaunchError("LAUNCH_CUSTOM_INVALID", "Custom settings accept only " + ", ".join(CUSTOM_KEYS))
+    changes = {}
+    for key in ("allow_equivalent_models", "unlimited_time"):
+        if not isinstance(value.get(key, False), bool):
+            raise LaunchError("LAUNCH_CUSTOM_INVALID", key + " must be true or false")
+        if value.get(key):
+            changes[key] = True
+    if value.get("notes") not in (None, ""):
+        if not isinstance(value["notes"], str):
+            raise LaunchError("LAUNCH_CUSTOM_INVALID", "notes must be text")
+        changes["notes"] = value["notes"]
+    if value.get("experiment_arm") not in (None, ""):
+        if value["experiment_arm"] not in arms:
+            raise LaunchError("LAUNCH_CUSTOM_INVALID", "experiment_arm must be " + ", ".join(arms))
+        changes["experiment_arm"] = value["experiment_arm"]
+    return changes
+
+
 def validate(workspace, body: dict, *, runs_root=None) -> dict:
-    """Normalize one free-creation request with the same rules as slim_harness modes/cli."""
+    """Normalize one create request with the same mode rules as slim_harness modes/cli."""
     from ..slim_harness import modes
     from ..slim_harness.budget import TIERS
     from ..slim_harness.cli import REASONING_EFFORTS
     from ..slim_harness.construction_budget import BUDGET_HOURS
+    from ..slim_harness.experiment_arm import EXPERIMENT_ARMS
     from ..cold_start.worker_factory import default_worker_model
     workspace = Path(workspace).resolve()
     check_workspace(workspace, runs_root)
+    providers = _agents(workspace)
+    mode = body.get("mode")
+    if mode in ("benchmark", "custom"):
+        _require_sandbox(workspace)
     if set(body) - _FIELDS:
         raise LaunchError("LAUNCH_FIELD_UNKNOWN", "Unknown launch fields: " + ", ".join(sorted(set(body) - _FIELDS)))
     project = _project_id(body.get("project"))
     if (_projects(workspace) / project).exists():
         raise LaunchError("LAUNCH_PROJECT_EXISTS", f"Project {project} already exists; resume it or choose another id", 409)
-    mode = body.get("mode", "free")
     if mode not in modes.available_modes(workspace):
         raise LaunchError("LAUNCH_MODE_UNAVAILABLE", f"Mode {mode!r} is not available in this workspace")
-    task = _optional(body, "task")
-    if task is None or not task.strip():
-        raise LaunchError("LAUNCH_TASK_REQUIRED", "Free creation needs a task description")
-    providers = {item["id"] for item in _providers()}
-    provider = _choice(body, "provider", providers, "codex")
+    task, family = _optional(body, "task"), _optional(body, "family")
+    custom = _custom(body.get("custom"), EXPERIMENT_ARMS)
+    if task is not None and not task.strip():
+        task = None
+    if mode == "free":
+        if task is None:
+            raise LaunchError("LAUNCH_TASK_REQUIRED", "Free creation needs a task description")
+        if family or custom:
+            raise LaunchError("LAUNCH_MODE_FIELDS", "Free creation receives a new task, not a benchmark family or custom settings")
+    else:
+        if family not in {item["id"] for item in _families(workspace)}:
+            raise LaunchError("LAUNCH_FAMILY_INVALID", "Select a registered benchmark family")
+        if mode == "benchmark" and (task or custom):
+            raise LaunchError("LAUNCH_MODE_FIELDS", "Benchmark uses the registered prompt verbatim; use custom mode for changes")
+        if mode == "custom" and not custom:
+            raise LaunchError("LAUNCH_CUSTOM_REQUIRED", "Custom mode needs at least one explicit change")
+        if custom.get("experiment_arm") and task:
+            raise LaunchError("LAUNCH_MODE_FIELDS", "Experiment arms use the registered construction prompt; leave the task empty")
+    if not providers:
+        raise LaunchError("LAUNCH_NO_AGENT", "No creation agent is available. Run bench setup -a AGENT first.", 409)
+    provider = _choice(body, "provider", providers, "codex" if "codex" in providers else next(iter(providers)))
+    reviewer = _choice(body, "reviewer_provider", providers)
+    if not reviewer and provider in {"cursor", "dsh"} and "codex" not in providers:
+        reviewer = provider
+    selected_model = _name(body, "model")
+    try:
+        model = selected_model or default_worker_model(provider, workspace=workspace)
+    except ValueError as exc:
+        raise LaunchError("LAUNCH_FIELD_INVALID", str(exc)) from exc
     hours = _optional(body, "budget_hours", int)
     if hours is not None and hours not in BUDGET_HOURS:
         raise LaunchError("LAUNCH_FIELD_INVALID", "budget_hours must be one of " + ", ".join(map(str, BUDGET_HOURS)))
@@ -320,12 +463,12 @@ def validate(workspace, body: dict, *, runs_root=None) -> dict:
     if chrono is not None and not Path(chrono).is_file():
         raise LaunchError("LAUNCH_CHRONO_MISSING", f"Chrono Python not found: {chrono}")
     return {
-        "kind": "create", "project": project, "mode": mode, "task": task,
-        "provider": provider, "model": _name(body, "model") or default_worker_model(provider),
-        "reasoning": _choice(body, "reasoning", REASONING_EFFORTS, "high" if provider == "codex" else "medium"),
+        "kind": "create", "project": project, "mode": mode, "task": task, "family": family, "custom": custom or None,
+        "provider": provider, "model": model,
+        "reasoning": _choice(body, "reasoning", REASONING_EFFORTS, "high" if provider in {"codex", "dsh"} else "medium"),
         "tier": _choice(body, "tier", TIERS), "budget_hours": hours,
         "simulation_timeout_seconds": simulation_seconds, "chrono_python": chrono,
-        "reviewer_provider": _choice(body, "reviewer_provider", providers),
+        "reviewer_provider": reviewer,
         "reviewer_model": _name(body, "reviewer_model"),
         "reviewer_reasoning": _choice(body, "reviewer_reasoning", REASONING_EFFORTS),
     }
@@ -372,8 +515,15 @@ def _launch_dir(workspace: Path, project: str) -> Path:
 
 def _start(workspace: Path, directory: Path, project: str, kind: str, argv: list[str]) -> tuple[subprocess.Popen, dict]:
     import psutil
+    env = _environment()
+    if host_mode.unsandboxed(workspace):
+        # Use the CLIs setup found even when the dashboard starts from another shell.
+        records = (bench_setup.installed() or {}).get("agents", {})
+        directories = dict.fromkeys(str(Path(row["cli"]).parent) for row in records.values() if row.get("cli"))
+        if directories:
+            env["PATH"] = os.pathsep.join([*directories, env.get("PATH", "")])
     with (directory / "launch.log").open("wb") as log:
-        process = subprocess.Popen(argv, cwd=workspace, env=_environment(), stdin=subprocess.DEVNULL,
+        process = subprocess.Popen(argv, cwd=workspace, env=env, stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=subprocess.STDOUT, **_detached())
     _CHILDREN[process.pid] = process
     threading.Thread(target=process.wait, name=f"launch-reaper-{process.pid}", daemon=True).start()
@@ -402,12 +552,15 @@ def _await(process: subprocess.Popen, ready) -> int | None:
 def spawn(workspace, request: dict, *, limit: int = 1) -> dict:
     workspace = Path(workspace).resolve()
     project = request["project"]
+    # Persisted queue entries can have been accepted on a different host.
+    if request["mode"] != "free":
+        _require_sandbox(workspace)
     with _LOCK:
         _require_capacity(workspace, limit)
         if (_projects(workspace) / project).exists():
             raise LaunchError("LAUNCH_PROJECT_EXISTS", f"Project {project} already exists", 409)
         directory = _launch_dir(workspace, project)
-        argv = [_python(), "-X", "utf8", "-m", MODULE, "--workspace", str(workspace),
+        argv = [resolve_cad_python(), "-X", "utf8", "-m", MODULE, "--workspace", str(workspace),
                 "--worker-provider", request["provider"], "--model", request["model"], "--reasoning", request["reasoning"]]
         if request.get("tier"):
             argv += ["--tier", request["tier"]]
@@ -416,6 +569,11 @@ def spawn(workspace, request: dict, *, limit: int = 1) -> dict:
         if request.get("task") is not None:
             (directory / "task.md").write_text(request["task"], encoding="utf-8")
             argv += ["--task", str(directory / "task.md")]
+        if request.get("family"):
+            argv += ["--template", request["family"]]
+        if request.get("custom"):
+            write_json_atomic(directory / "custom-config.json", request["custom"])
+            argv += ["--custom-config", str(directory / "custom-config.json")]
         if request.get("budget_hours"):
             argv += ["--budget-hours", str(request["budget_hours"])]
         if request.get("simulation_timeout_seconds"):
@@ -446,6 +604,9 @@ def resume(workspace, project, *, runs_root=None, limit: int = 1) -> dict:
     state = _read(project_dir / "workflow.json")
     if state.get("schema_version") != SLIM_SCHEMA:
         raise LaunchError("LAUNCH_NOT_SLIM", f"{project} is not a Slim Harness project", 404)
+    apply_installation()
+    if not _can_resume_on_host(workspace, state, project_dir):
+        _require_sandbox(workspace)
     if state.get("complete_instance_pass"):
         raise LaunchError("LAUNCH_COMPLETE", f"{project} already passed", 409)
     with _LOCK:
@@ -453,7 +614,7 @@ def resume(workspace, project, *, runs_root=None, limit: int = 1) -> dict:
         if _workflow_active(project_dir) or any(_alive(record) for _path, record in _records(workspace, project)):
             raise LaunchError("LAUNCH_ACTIVE", f"{project} already has an active runner", 409)
         directory = _launch_dir(workspace, project)
-        argv = [_python(), "-X", "utf8", "-m", MODULE, "--workspace", str(workspace), "resume", project]
+        argv = [resolve_cad_python(), "-X", "utf8", "-m", MODULE, "--workspace", str(workspace), "resume", project]
         process, record = _start(workspace, directory, project, "resume", argv)
         started = record["started_at"]
         code = _await(process, lambda: str(_read(project_dir / "workflow_runtime.json").get("heartbeat_at") or "") > started)
@@ -514,7 +675,8 @@ def status(workspace, project) -> dict:
         "exit_code": child.returncode if child is not None and not running else None,
         "active": active, "phase": state.get("phase"), "stop_reason": state.get("stop_reason"), "complete": complete,
         "can_stop": running,
-        "can_resume": state.get("schema_version") == SLIM_SCHEMA and not active and not complete,
+        "can_resume": (state.get("schema_version") == SLIM_SCHEMA and not active and not complete
+                       and _can_resume_on_host(workspace, state, project_dir)),
         "log_tail": _tail(path.parent / "launch.log", 2000) if path else "",
     }
 
@@ -636,7 +798,13 @@ def advance_queue(workspace, *, limit: int = 1) -> dict | None:
         item.update(status="starting", starting_at=_now())
         _save_queue(workspace, items)
     try:
-        started = spawn(workspace, item["request"], limit=limit)
+        # Resolve a persisted request against the host and agents that will execute it.
+        body = {key: value for key, value in item["request"].items() if key in _FIELDS}
+        for key in ("provider", "reviewer_provider"):
+            if body.get(key):
+                body[key] = _host_provider(body[key], workspace)
+        request = validate(workspace, body)
+        started = spawn(workspace, request, limit=limit)
     except (LaunchError, OSError) as exc:
         _update_queue_item(workspace, item["id"], status="failed", failed_at=_now(),
                            error=f"{getattr(exc, 'code', type(exc).__name__)}: {exc}")
@@ -743,6 +911,7 @@ def runs_overview(workspace) -> dict:
         rows.append({
             "project": project_dir.name, "run_id": run_id, "revision": revision,
             "status": _run_state(workflow, alive and bool(record.get("stop_requested_at")), running, complete),
+            "unsandboxed": workflow.get("unsandboxed", False),
             "phase": workflow.get("phase") or state.get("phase"), "stop_reason": workflow.get("stop_reason") or "",
             "active_test": (workflow.get("test_progress") or {}).get("active_test"),
             "task": task_file.read_text(encoding="utf-8", errors="replace")[:400] if task_file.is_file() else "",
@@ -757,7 +926,7 @@ def runs_overview(workspace) -> dict:
             # The clock a waiting person watches restarts when a stopped run is resumed.
             "attempt_started_at": record.get("started_at") if alive else None,
             "resumed": alive and record.get("kind") == "resume",
-            "can_stop": alive, "can_resume": not running and not complete,
+            "can_stop": alive, "can_resume": not running and not complete and _can_resume_on_host(workspace, state, project_dir),
         })
     rows.sort(key=lambda row: (row["status"] not in ("running", "stopping"), -(_epoch(row["started_at"]) or 0)))
     return {"runs": rows, "queue": queue(workspace), "server_time_ms": int(time.time() * 1000)}

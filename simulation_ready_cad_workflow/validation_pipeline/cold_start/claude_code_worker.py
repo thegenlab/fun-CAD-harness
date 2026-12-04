@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import sys
 from typing import Any, Sequence
 
+from ..slim_harness import host_mode
 from ..slim_harness.execution import CONTAINER_ENV
 from .cursor_worker import CursorCliWorker
 
@@ -66,19 +66,13 @@ class ClaudeCodeWorker(CursorCliWorker):
             roots = [str(project), str(tool_outputs)]
         if readonly:
             command.extend(["--permission-mode", "dontAsk", "--tools", _REVIEW_TOOLS, "--allowedTools", _REVIEW_TOOLS])
-        elif os.environ.get(CONTAINER_ENV) == "1":
+        elif host_mode.unsandboxed(workspace) or os.environ.get(CONTAINER_ENV) == "1":
             command.extend(["--permission-mode", "bypassPermissions"])
         else:
             # Bash runs only in Claude Code's own sandbox; a host that cannot
             # start it fails at launch instead of running the shell unconfined.
             sandbox = {"enabled": True, "failIfUnavailable": True,
                        "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False}
-            if sys.platform.startswith("linux"):
-                # Its Unix-socket filter needs a nested user namespace, which Ubuntu's
-                # AppArmor bwrap profile denies, failing every command. Unfiltered,
-                # commands can reach local services (e.g. the systemd user bus) and
-                # through them run outside the sandbox.
-                sandbox["network"] = {"allowAllUnixSockets": True}
             if roots:
                 sandbox["filesystem"] = {"allowWrite": roots}
             command.extend(["--permission-mode", "acceptEdits", "--settings", json.dumps({"sandbox": sandbox})])

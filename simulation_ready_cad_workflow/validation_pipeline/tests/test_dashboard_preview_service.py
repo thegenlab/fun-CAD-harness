@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import sys
 import tempfile
 import threading
 import time
@@ -12,6 +13,18 @@ from simulation_ready_cad_workflow.validation_pipeline.dashboard import preview_
 
 
 class DashboardPreviewServiceTests(unittest.TestCase):
+    def test_cad_python_prefers_environment_then_setup_then_current_interpreter(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ):
+            root = Path(temporary)
+            os.environ["FUNCAD_HOME"] = temporary
+            os.environ.pop("SIMREADY_CAD_PYTHON", None)
+            self.assertEqual(previews.resolve_cad_python(), sys.executable)
+            configured = str(root / "cad/python.exe")
+            (root / "setup.json").write_text(json.dumps({"environment": {"SIMREADY_CAD_PYTHON": configured}}))
+            self.assertEqual(previews.resolve_cad_python(), configured)
+            os.environ["SIMREADY_CAD_PYTHON"] = str(root / "another/python")
+            self.assertEqual(previews.resolve_cad_python(), os.environ["SIMREADY_CAD_PYTHON"])
+
     def test_partial_motion_requires_current_source_and_keeps_formal_preview_unchanged(self):
         with tempfile.TemporaryDirectory() as temporary:
             run = Path(temporary) / "r01"

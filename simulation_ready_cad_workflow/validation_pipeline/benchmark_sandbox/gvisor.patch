@@ -1,0 +1,227 @@
+The four changes `bench setup` makes to the gVisor source it builds (bench_setup.GVISOR):
+
+1. /proc/[pid]/status gets the NStgid and NSpid lines Linux prints (fs/proc/array.c). The sandbox launcher
+   reads NSpid to find the process a sandbox started (srt._namespace_inits).
+2. A rootless sandbox keeps its DAC override capabilities when it re-executes itself as a non-root user.
+   Without them it cannot load an executable that the user may run but not read (mode 0111), which Linux
+   and gVisor's own VFS allow and which the Cursor adapter relies on (cursor_cpu.py: such a client is not
+   dumpable). The sandbox's user namespace maps only the user who started runsc.
+3. `runsc exec` passes on the signals it receives also when its output is not a terminal, as `runsc run`
+   does; otherwise Ctrl-C or a SIGTERM ends runsc exec and leaves the command running in the kernel
+   (gvisor_kernel.execute).
+4. Netlink port IDs are allocated per network namespace, as in Linux, not once for the whole kernel. Every
+   sandbox has its own network and PID namespaces, so sandboxes started together all ask for the same small
+   port ID (their PID); with one kernel-wide table all but one got another ID, and bubblewrap, which checks
+   that a reply is addressed to its PID, failed with "loopback: Failed RTM_NEWADDR" (anonymous/funcad-harness#1).
+
+diff --git a/pkg/sentry/fsimpl/proc/task_files.go b/pkg/sentry/fsimpl/proc/task_files.go
+index 03a120d..321f0a8 100644
+--- a/pkg/sentry/fsimpl/proc/task_files.go
++++ b/pkg/sentry/fsimpl/proc/task_files.go
+@@ -1076,6 +1076,20 @@ func (s *statusFD) Generate(ctx context.Context, buf *bytes.Buffer) error {
+ 	}
+ 	buf.WriteString(" \n")
+ 
++	// The task's IDs in the PID namespace of this procfs and in each one nested
++	// below it, as in Linux (fs/proc/array.c:task_state()).
++	nstids, nstgids := s.task.NamespacedIDs(s.pidns)
++	for _, line := range []struct {
++		name string
++		ids  []kernel.ThreadID
++	}{{"NStgid", nstgids}, {"NSpid", nstids}} {
++		buf.WriteString(line.name + ":")
++		for _, id := range line.ids {
++			fmt.Fprintf(buf, "\t%d", id)
++		}
++		buf.WriteString("\n")
++	}
++
+ 	// A task without an mm, such as an exited thread group leader, has no Vm*
+ 	// lines.
+ 	if mm := getMM(s.task); mm != nil {
+diff --git a/pkg/sentry/inet/inet_state_autogen.go b/pkg/sentry/inet/inet_state_autogen.go
+index 2cea04e..e675303 100644
+--- a/pkg/sentry/inet/inet_state_autogen.go
++++ b/pkg/sentry/inet/inet_state_autogen.go
+@@ -111,6 +111,7 @@ func (n *Namespace) StateFields() []string {
+ 		"userNS",
+ 		"abstractSockets",
+ 		"netlinkMcastTable",
++		"netlinkPorts",
+ 	}
+ }
+ 
+@@ -126,6 +127,7 @@ func (n *Namespace) StateSave(stateSinkObject state.Sink) {
+ 	stateSinkObject.Save(4, &n.userNS)
+ 	stateSinkObject.Save(5, &n.abstractSockets)
+ 	stateSinkObject.Save(6, &n.netlinkMcastTable)
++	stateSinkObject.Save(7, &n.netlinkPorts)
+ }
+ 
+ // +checklocksignore
+@@ -137,6 +139,7 @@ func (n *Namespace) StateLoad(ctx context.Context, stateSourceObject state.Sourc
+ 	stateSourceObject.Load(4, &n.userNS)
+ 	stateSourceObject.Load(5, &n.abstractSockets)
+ 	stateSourceObject.Load(6, &n.netlinkMcastTable)
++	stateSourceObject.Load(7, &n.netlinkPorts)
+ 	stateSourceObject.AfterLoadTo(n)
+ }
+ 
+diff --git a/pkg/sentry/inet/namespace.go b/pkg/sentry/inet/namespace.go
+index 4148394..f4821d5 100644
+--- a/pkg/sentry/inet/namespace.go
++++ b/pkg/sentry/inet/namespace.go
+@@ -21,6 +21,7 @@ import (
+ 	"gvisor.dev/gvisor/pkg/context"
+ 	"gvisor.dev/gvisor/pkg/sentry/fsimpl/nsfs"
+ 	"gvisor.dev/gvisor/pkg/sentry/kernel/auth"
++	"gvisor.dev/gvisor/pkg/sentry/socket/netlink/port"
+ )
+ 
+ // Namespace represents a network namespace. See network_namespaces(7).
+@@ -49,6 +50,12 @@ type Namespace struct {
+ 
+ 	// netlinkMcastTable manages multicast group membership for netlink sockets.
+ 	netlinkMcastTable *McastTable
++
++	// netlinkPorts allocates the port IDs of the netlink sockets of this
++	// namespace. As in Linux, a port ID is unique within a network namespace:
++	// a process alone in its namespaces gets its PID as port ID, which
++	// programs such as bubblewrap check in the replies they read.
++	netlinkPorts *port.Manager
+ }
+ 
+ // NewRootNamespace creates the root network namespace, with creator
+@@ -61,6 +68,7 @@ func NewRootNamespace(stack Stack, creator NetworkStackCreator, userNS *auth.Use
+ 		isRoot:            true,
+ 		userNS:            userNS,
+ 		netlinkMcastTable: NewNetlinkMcastTable(),
++		netlinkPorts:      port.New(),
+ 	}
+ 	if eventPublishingStack, ok := stack.(InterfaceEventPublisher); ok {
+ 		eventPublishingStack.AddInterfaceEventSubscriber(n.netlinkMcastTable)
+@@ -90,6 +98,7 @@ func NewNamespace(root *Namespace, userNS *auth.UserNamespace) *Namespace {
+ 		creator:           root.creator,
+ 		userNS:            userNS,
+ 		netlinkMcastTable: NewNetlinkMcastTable(),
++		netlinkPorts:      port.New(),
+ 	}
+ 	n.init(false /* restore */)
+ 	return n
+@@ -182,6 +191,11 @@ func (n *Namespace) AbstractSockets() *AbstractSocketNamespace {
+ 	return &n.abstractSockets
+ }
+ 
++// NetlinkPorts returns the netlink port ID allocator of this namespace.
++func (n *Namespace) NetlinkPorts() *port.Manager {
++	return n.netlinkPorts
++}
++
+ // NetlinkMcastTable returns the netlink multicast group table.
+ func (n *Namespace) NetlinkMcastTable() *McastTable {
+ 	return n.netlinkMcastTable
+diff --git a/pkg/sentry/kernel/threads.go b/pkg/sentry/kernel/threads.go
+index 23c19a0..9747184 100644
+--- a/pkg/sentry/kernel/threads.go
++++ b/pkg/sentry/kernel/threads.go
+@@ -425,6 +425,28 @@ func (t *Task) PIDNamespacedIDs() map[*PIDNamespace]ThreadID {
+ 	return tg.pidNamespacedIDsLocked()
+ }
+ 
++// NamespacedIDs returns t's thread ID and its thread group's ID in viewer and in
++// every PID namespace nested below viewer down to t's own, outermost first.
++// These are the NSpid and NStgid lines of /proc/[pid]/status. Both are nil if
++// t is not visible in viewer.
++func (t *Task) NamespacedIDs(viewer *PIDNamespace) (tids, tgids []ThreadID) {
++	var chain []*PIDNamespace
++	for ns := t.tg.pidns; ns != nil; ns = ns.parent {
++		chain = append(chain, ns)
++		if ns == viewer {
++			break
++		}
++	}
++	if len(chain) == 0 || chain[len(chain)-1] != viewer {
++		return nil, nil
++	}
++	for i := len(chain) - 1; i >= 0; i-- {
++		tids = append(tids, chain[i].IDOfTask(t))
++		tgids = append(tgids, chain[i].IDOfThreadGroup(t.tg))
++	}
++	return tids, tgids
++}
++
+ // PIDNamespacedIDs returns a snapshot mapping each PID namespace in which tid's
+ // ThreadGroup is visible (tid's PID namespace and every ancestor) to tg's ID (PID)
+ // in that namespace.
+diff --git a/pkg/sentry/socket/netlink/socket.go b/pkg/sentry/socket/netlink/socket.go
+index 7ff9288..983b327 100644
+--- a/pkg/sentry/socket/netlink/socket.go
++++ b/pkg/sentry/socket/netlink/socket.go
+@@ -161,14 +161,20 @@ func New(t *kernel.Task, skType linux.SockType, protocol Protocol) (*Socket, *sy
+ 		return nil, err
+ 	}
+ 
++	// Port IDs are allocated within the socket's network namespace, as in Linux.
++	netns := t.GetNetworkNamespace()
++	ports := t.Kernel().NetlinkPorts()
++	if netns != nil {
++		ports = netns.NetlinkPorts()
++	}
+ 	fd := &Socket{
+-		ports:          t.Kernel().NetlinkPorts(),
++		ports:          ports,
+ 		protocol:       protocol,
+ 		skType:         skType,
+ 		ep:             ep,
+ 		connection:     connection,
+ 		sendBufferSize: defaultSendBufferSize,
+-		netns:          t.GetNetworkNamespace(),
++		netns:          netns,
+ 	}
+ 	fd.LockFD.Init(&vfs.FileLocks{})
+ 	return fd, nil
+diff --git a/runsc/cmd/exec.go b/runsc/cmd/exec.go
+index e6c7d7c..e43ab24 100644
+--- a/runsc/cmd/exec.go
++++ b/runsc/cmd/exec.go
+@@ -209,12 +209,11 @@ func (ex *Exec) exec(conf *config.Config, c *container.Container, e *controlapi.
+ 		return util.Errorf("executing processes for container: %v", err)
+ 	}
+ 
+-	if e.StdioIsPty {
+-		// Forward signals sent to this process to the foreground
+-		// process in the sandbox.
+-		stopForwarding := c.ForwardSignals(pid, true /* fgProcess */)
+-		defer stopForwarding()
+-	}
++	// Forward signals sent to this process: with a terminal to the foreground
++	// process in the sandbox, without one to the process itself, as `runsc run`
++	// does. Otherwise a signal ends runsc exec and leaves the process running.
++	stopForwarding := c.ForwardSignals(pid, e.StdioIsPty /* fgProcess */)
++	defer stopForwarding()
+ 
+ 	// Write the sandbox-internal pid if required.
+ 	if ex.internalPidFile != "" {
+diff --git a/runsc/cmd/sentry/sentrycmd/boot.go b/runsc/cmd/sentry/sentrycmd/boot.go
+index b830f46..7506dc9 100644
+--- a/runsc/cmd/sentry/sentrycmd/boot.go
++++ b/runsc/cmd/sentry/sentrycmd/boot.go
+@@ -551,6 +551,18 @@ func (b *Boot) Execute(_ context.Context, f *flag.FlagSet, args ...any) subcomma
+ 
+ 		if conf.DirectFS {
+ 			caps = specutils.MergeCapabilities(caps, DirectfsSandboxLinuxCaps)
++			if b.syncUsernsFD >= 0 {
++				// Rootless: the sandbox re-executes itself as a non-root user of its own
++				// user namespace, which keeps only ambient capabilities. Without them it
++				// opens host files with no DAC override, and an executable the user may
++				// run but not read (mode 0111) cannot be loaded, although Linux and
++				// gVisor's own VFS allow its execution. The namespace maps only the user
++				// who started runsc, so the override reaches only that user's files.
++				caps = specutils.MergeCapabilities(caps, &specs.LinuxCapabilities{
++					Inheritable: directfsSandboxCaps,
++					Ambient:     directfsSandboxCaps,
++				})
++			}
+ 		}
+ 		if conf.Network == config.NetworkHost {
+ 			curCaps, err := capability.NewPid2(0)

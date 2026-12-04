@@ -83,6 +83,10 @@ def run_bounded_subprocess(
         except (OSError,ValueError) as exc:
             raise failure("BOUNDED_SUBPROCESS_MEMORY_UNAVAILABLE",str(exc)) from exc
         max_rss_bytes=memory_guard.initial
+    if os.name == "nt":
+        # The Linux controller in WSL stages only the bounded runner and its process monitors.
+        from .child_environment import utf8_child_environment
+        env = utf8_child_environment(env)
     containment = ProcessContainment()
     process: subprocess.Popen[bytes] | None = None
     try:
@@ -254,11 +258,11 @@ def _kill_process_group(process: subprocess.Popen[bytes]) -> None:
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                check=False,
+                check=True,
                 timeout=2.0,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.SubprocessError):
             try:
                 process.kill()
             except (ProcessLookupError, PermissionError, OSError):

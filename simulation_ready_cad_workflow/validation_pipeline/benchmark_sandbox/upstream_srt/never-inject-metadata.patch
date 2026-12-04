@@ -1,0 +1,19 @@
+--- a/dist/sandbox/sandbox-config.js
++++ b/dist/sandbox/sandbox-config.js
+@@ -1088,13 +1088,7 @@
+         }
+-        if (entry.injectHosts !== undefined && entry.injectHosts.length === 0) {
+-            ctx.addIssue({
+-                code: z.ZodIssueCode.custom,
+-                path,
+-                message: `injectHosts is explicitly empty — the credential would be ` +
+-                    `masked but never injected. Omit injectHosts to default to ` +
+-                    `network.allowedDomains, or list the intended hosts.`,
+-            });
+-        }
++        // Explicit [] means mask local identity/refresh metadata but never
++        // inject it. The existing registry's empty host set enforces that
++        // restriction; omission continues to mean the normal host default.
+     };
+     for (const [idx, v] of (creds.envVars ?? []).entries()) {
+         checkMaskedEntry(v, ['credentials', 'envVars', idx]);

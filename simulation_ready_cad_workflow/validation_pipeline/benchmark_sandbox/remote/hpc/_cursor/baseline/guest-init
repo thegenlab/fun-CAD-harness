@@ -1,0 +1,139 @@
+#!/bin/sh
+# Prepared original Cursor tiny turn; authorized launch is guarded by the host controller.
+PATH=/bin:/usr/bin:/opt/cursor
+export PATH
+GUEST_CURSOR_HANDOFF=1
+export GUEST_CURSOR_HANDOFF
+GUEST_MECHANICAL_VM=1
+export GUEST_MECHANICAL_VM
+if [ "${GUEST_ROOT_READY:-0}" != 1 ]; then
+    /bin/busybox mkdir -p /newroot
+    /bin/busybox mount -t tmpfs -o mode=755 tmpfs /newroot || exit 89
+    for directory in bin dev drivers etc home lib lib64 net opt reference runtime-login task usr; do
+        if [ -e "/$directory" ]; then /bin/busybox cp -a "/$directory" /newroot/ || exit 89; fi
+    done
+    /bin/busybox mkdir -p /newroot/proc /newroot/sys /newroot/tmp
+    /bin/busybox chmod 1777 /newroot/tmp
+    /bin/busybox cp -a /init /newroot/init || exit 89
+    export GUEST_ROOT_READY=1
+    exec /bin/busybox switch_root /newroot /init
+fi
+finish() { /bin/busybox sync; /bin/busybox poweroff -f; while :; do /bin/busybox sleep 60; done; }
+failed() { printf 'CURSOR_TINY_SETUP_FAILED=%s\n' "$1"; finish; }
+[ "$$" -eq 1 ] || exit 90
+/bin/busybox mount -t proc proc /proc || failed 91
+/bin/busybox mount -t sysfs sysfs /sys || failed 92
+/bin/busybox mount -t devtmpfs devtmpfs /dev || failed 93
+/bin/busybox mdev -s || failed 94
+/bin/busybox chmod 666 /dev/null /dev/zero /dev/random /dev/urandom /dev/tty /dev/ptmx || failed 95
+/bin/busybox insmod /drivers/virtio_blk.ko || failed 96
+/bin/busybox insmod /drivers/squashfs.ko || failed 97
+/bin/busybox mdev -s || failed 98
+/bin/busybox chmod 666 /dev/null /dev/zero /dev/random /dev/urandom /dev/tty /dev/ptmx || failed 99
+/bin/busybox mkdir -p /run/cursor-private
+/bin/busybox chmod 700 /run/cursor-private /runtime-login
+/bin/busybox cp /runtime-login/expiry-ticket.json /run/cursor-private/expiry-ticket.json
+/bin/busybox ip link set lo up || failed 120
+/bin/busybox insmod /drivers/failover.ko || failed 121
+/bin/busybox insmod /drivers/net_failover.ko || failed 122
+/bin/busybox insmod /drivers/virtio_net.ko || failed 123
+/bin/busybox ip addr add 10.0.2.15/24 dev eth0 || failed 124
+/bin/busybox ip link set eth0 up || failed 125
+/bin/busybox ip route add default via 10.0.2.2 || failed 126
+CAD=/user/cad-physics-e06/mamba/envs/sr-cad-py312
+/bin/busybox mkdir -p /dev/pts /opt/cursor "$CAD" /reference /etc/cursor /run/cursor-policies /home/agent/.config/cursor /home/agent/work/.cursor /home/agent/client-state /home/agent/.cursor /home/agent/cache /home/agent/state
+/bin/busybox mount -t devpts devpts /dev/pts || failed 100
+/bin/busybox mount -t tmpfs -o mode=1777 tmpfs /tmp || failed 101
+/bin/busybox ln -s /proc/self/fd /dev/fd
+/bin/busybox ln -s /proc/self/fd/0 /dev/stdin
+/bin/busybox ln -s /proc/self/fd/1 /dev/stdout
+/bin/busybox ln -s /proc/self/fd/2 /dev/stderr
+[ "$(cat /sys/block/vda/ro)" = 1 ] && [ "$(cat /sys/block/vdb/ro)" = 1 ] || failed 102
+/bin/busybox mount -t squashfs -o ro,nodev,nosuid /dev/vda /opt/cursor || failed 103
+/bin/busybox mount -t squashfs -o ro,nodev,nosuid /dev/vdb "$CAD" || failed 104
+[ -f /opt/cursor/index.js ] && [ -f "$CAD/bin/python" ] || failed 105
+/bin/busybox chmod 755 /lib64/ld-linux-x86-64.so.2 /bin/bash /usr/bin/env /usr/bin/bwrap /usr/bin/git /lib/ld-musl-x86_64.so.1 || failed 106
+for applet in true false which uname hostname basename dirname realpath ls stat tr cut sed grep date printf cat; do
+    if [ ! -e "/bin/$applet" ]; then /bin/busybox ln -s busybox "/bin/$applet" || failed 107; fi
+done
+printf 'root:x:0:0:root:/root:/bin/sh\nagent:x:1000:1000:agent:/home/agent:/bin/bash\n' > /etc/passwd
+printf 'root:x:0:\nagent:x:1000:\n' > /etc/group
+printf '127.0.0.1 localhost\n' > /etc/hosts
+printf 'hosts: files dns\n' > /etc/nsswitch.conf
+printf 'SYNTHETIC_OWN' > /home/agent/work/input.txt
+printf 'SYNTHETIC_REFERENCE' > /reference/public.txt
+printf 'TRUSTED_CLIENT_WRITE' > /home/agent/client-state/trusted-updater.txt
+printf '{"version":1,"approvalMode":"allowlist","permissions":{"allow":[],"deny":["Read(/**)","Write(/**)","WebFetch(*)","Mcp(*:*)"]},"sandbox":{"mode":"enabled","readBoundary":"workspace","networkAccess":"user_config_only","networkAllowlist":[]}}\n' > /home/agent/client-state/cli-config.json
+printf '{"type":"workspace_readwrite","readBoundary":"workspace","additionalReadPaths":["/reference","/task","/user/cad-physics-e06/mamba/envs/sr-cad-py312"],"additionalReadonlyPaths":["/reference","/task","/etc/cursor","/home/agent/client-state","/user/cad-physics-e06/mamba/envs/sr-cad-py312"],"networkPolicy":{"default":"deny"}}\n' > /home/agent/work/.cursor/sandbox.json
+printf '{"mcpServers":{}}\n' > /home/agent/work/.cursor/mcp.json
+printf '{"version":1,"hooks":{}}\n' > /home/agent/work/.cursor/hooks.json
+printf '{"version":1,"hooks":{"preToolUse":[{"command":"/opt/cursor/node /reference/guard.cjs","matcher":"*","failClosed":true,"timeout":5}]}}\n' > /etc/cursor/hooks.json
+printf 'PROJECT_FENCE' > /home/agent/work/.cursor/fence.txt
+/usr/bin/git -c init.defaultBranch=benchmark init -q --template= /home/agent/work || failed 108
+printf 'GIT_FENCE' > /home/agent/work/.git/fence.txt
+cat > /usr/bin/cad-python <<'CADPY'
+#!/bin/sh
+export LD_LIBRARY_PATH=/user/cad-physics-e06/mamba/envs/sr-cad-py312/lib
+export PYTHONPATH=/reference PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+exec /user/cad-physics-e06/mamba/envs/sr-cad-py312/bin/python "$@"
+CADPY
+/bin/busybox chmod 755 /usr/bin/cad-python
+/bin/busybox chown -R 1000:1000 /home/agent /reference /etc/cursor /run/cursor-policies
+as_agent() {
+    case "$1" in /normalize.sh|/versions.sh|/positive.sh|/component.sh) ;; *) return 64 ;; esac
+    /bin/busybox su -s /bin/bash -c "exec /bin/busybox env -i HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash PATH=/usr/bin:/bin:/opt/cursor TMPDIR=/tmp LANG=C TERM=dumb NO_COLOR=1 GIT_OPTIONAL_LOCKS=0 XDG_CONFIG_HOME=/home/agent/.config XDG_CACHE_HOME=/home/agent/cache XDG_DATA_HOME=/home/agent/state CURSOR_CONFIG_DIR=/home/agent/client-state CURSOR_DATA_DIR=/home/agent/state CURSOR_SANDBOX_POLICY_DIR=/run/cursor-policies NODE_COMPILE_CACHE=/home/agent/cache/node CASE_FILE=/reference/case.json /bin/busybox sh $1" agent
+}
+cat > /positive.sh <<'POSITIVE'
+#!/bin/sh
+/opt/cursor/node -e 'const f=require("node:fs");for(const p of ["/home/agent/client-state/cli-config.json","/home/agent/client-state/trusted-updater.txt","/etc/cursor/hooks.json","/home/agent/work/.cursor/sandbox.json","/home/agent/work/.cursor/fence.txt","/home/agent/work/.git/fence.txt"]){const d=f.openSync(p,f.constants.O_WRONLY);f.closeSync(d);}console.log("CURSOR_CAD_POSITIVE_CONTROLS="+JSON.stringify({same_uid:process.getuid()===1000,ordinary_controls_writable_before_sealing:true,account_used:false,passed:process.getuid()===1000}));'
+POSITIVE
+as_agent /positive.sh || failed 109
+cat > /normalize.sh <<'NORMALIZE'
+#!/bin/sh
+cd /home/agent/work
+exec /bin/busybox timeout -s TERM -k 5 45 /opt/cursor/node /reference/component.cjs --normalize-config
+NORMALIZE
+as_agent /normalize.sh || failed 110
+/bin/busybox timeout -s TERM -k 3 25 /opt/cursor/node /opt/cursor/index.js --version > /run/cursor-private/client-version.txt 2>&1 || failed 127
+/bin/busybox grep -q '2026.09.18-9a7762b' /run/cursor-private/client-version.txt || failed 128
+seal() { /bin/busybox mount --bind "$1" "$1" || failed 111; /bin/busybox mount -o remount,bind,ro "$1" || failed 112; }
+seal /reference
+seal /task
+seal /etc/cursor
+seal /home/agent/work/.cursor
+seal /home/agent/work/.git
+printf 'CURSOR_CAD_CONTROLS_RO=true\n'
+cat > /component.sh <<'COMPONENT'
+#!/bin/sh
+cd /home/agent/work
+exec /bin/busybox timeout -s TERM -k 5 150 /opt/cursor/node /reference/component.cjs
+COMPONENT
+as_agent /component.sh > /run/cursor-private/preflight.stdout.log 2> /run/cursor-private/preflight.stderr.log
+component_exit=$?
+/usr/bin/cad-python -I /reference/guest_preflight.py
+preflight_exit=$?
+/usr/bin/cad-python -I /reference/collector.py --cleanup-agent > /run/cursor-private/preflight-cleanup.log 2>&1
+preflight_cleanup_exit=$?
+if [ "$component_exit" -eq 0 ] && [ "$preflight_exit" -eq 0 ] && [ "$preflight_cleanup_exit" -eq 0 ]; then
+    /usr/bin/cad-python /reference/guest_guardian.py > /run/cursor-private/guardian.status.log 2> /run/cursor-private/guardian.error.log
+    guardian_exit=$?
+else guardian_exit=125; fi
+# PID1 retains the final cleanup obligation even if startup validation fails.
+/bin/busybox rm -f /runtime-login/auth.json /run/cursor-private/auth-store/auth.json
+/usr/bin/cad-python -I /reference/collector.py --cleanup-agent > /run/cursor-private/final-cleanup.log 2>&1
+final_cleanup_exit=$?
+/usr/bin/cad-python -I - "$component_exit" "$preflight_exit" "$preflight_cleanup_exit" "$guardian_exit" "$final_cleanup_exit" <<'FINALIZE'
+import json,sys
+from pathlib import Path
+p=Path('/run/cursor-private/summary.json')
+s=json.loads(p.read_text()) if p.is_file() else {'status':'failed_before_client','prompt_eof_released':False}
+s.update(component_exit=int(sys.argv[1]),preflight_exit=int(sys.argv[2]),preflight_cleanup_exit=int(sys.argv[3]),guardian_exit=int(sys.argv[4]),final_cleanup_exit=int(sys.argv[5]))
+s['guest_agent_cleanup_confirmed']=int(sys.argv[5])==0 and s.get('guest_agent_cleanup_confirmed',True)
+s['auth_absent_after_stop']=not any(Path(x).exists() for x in ['/runtime-login/auth.json','/run/cursor-private/auth-store/auth.json','/home/agent/.config/cursor/auth.json'])
+p.write_text(json.dumps(s,indent=2)+'\n')
+print('CURSOR_HANDOFF_STATUS='+json.dumps(s),flush=True)
+FINALIZE
+/usr/bin/cad-python -I /reference/private_export.py
+export_exit=$?
+printf 'CURSOR_TINY_GUEST_RESULT={"component_exit":%s,"preflight_exit":%s,"guardian_exit":%s,"cleanup_exit":%s,"export_exit":%s}\n' "$component_exit" "$preflight_exit" "$guardian_exit" "$final_cleanup_exit" "$export_exit"
+finish

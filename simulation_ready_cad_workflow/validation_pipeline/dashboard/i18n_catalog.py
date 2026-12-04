@@ -54,6 +54,7 @@ PY_SOURCES = (
     "project_summary.py",
     "server.py",
     "launcher.py",
+    "render.py",
     "agent_trajectory.py",
     "history_markers.py",
     "history_preview.py",
@@ -103,7 +104,7 @@ def canonical(text: str) -> str:
     """Return the lookup key for ``text`` (same rule as ``splitEdges`` in i18n.js).
 
     Whitespace is collapsed and separator punctuation is dropped from both ends;
-    brackets around the whole text, as in "（实验性）", are dropped too.
+    brackets around the whole text, as in "(experimental)", are dropped too.
     """
     core = _WS_RE.sub(" ", text).strip(EDGE_CHARS)
     if len(core) > 2 and (core[0], core[-1]) in _WRAPPERS and not _BRACKETS_RE.search(core[1:-1]):

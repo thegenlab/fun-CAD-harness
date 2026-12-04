@@ -1,4 +1,4 @@
-"""Benchmark 自己提供的试验载荷；不补修被测机械的内部结构。"""
+"""Benchmark A test load provided by itself; it does not repair the internal structure of the machine under test."""
 
 from dataclasses import dataclass
 import math
@@ -27,11 +27,11 @@ def add_hanging_cable_load(
     stiffness_n_m=30000.0,
     damping_ratio=0.2,
 ):
-    """原卷筒接入真实负载刚体和有张力、可松弛的等效绳；目前用于Z向上的台架。
+    """The original drum is connected to a real load rigid body and an equivalent rope that carries tension and can go slack; currently used for test stands with Z up.
 
-    绳的伸长由实际卷筒角和负载位置共同决定。重量会通过绳张力反作用到原卷筒；
-    没有把负载位置直接设成 r*angle，也没有给卷筒加隐藏电机。绳弯曲、逐圈接触、
-    打结和强度不在这个试验夹具模型内。预拉伸对应挂载后静止的初始张力。
+    The rope elongation is determined jointly by the actual drum angle and the load position. The weight acts back on the original drum through the rope tension;
+    the load position is not set directly to r*angle, and no hidden motor is added to the drum. Rope bending, turn-by-turn contact,
+    knotting and strength are outside this test fixture model. Pre-stretch corresponds to the initial tension at rest after mounting.
     """
     from simulation_ready_cad_workflow.validation_pipeline.mechanism.pychrono_core import (
         load_pychrono_core,
@@ -40,17 +40,17 @@ def add_hanging_cable_load(
     ch = load_pychrono_core()
     g = model.system.GetGravitationalAcceleration()
     if abs(g.x) + abs(g.y) > 1e-9 or g.z >= 0:
-        raise ValueError("本挂载夹具要求原场景Z向上、非零向下重力")
+        raise ValueError("This mounting fixture requires the original scene to have Z up and a non-zero downward gravity")
     if min(radius_m, mass_kg, stiffness_n_m) <= 0:
-        raise ValueError("卷绕半径、负载质量和绳刚度必须为正")
+        raise ValueError("The winding radius, load mass and rope stiffness must be positive")
     if not math.isfinite(damping_ratio) or damping_ratio < 0:
-        raise ValueError("绳阻尼必须耗能，damping_ratio不能为负")
+        raise ValueError("Rope damping must dissipate energy; damping_ratio must not be negative")
     b = model.objects["bodies"]
     drum = b[drum_id]
     frame = b[frame_id]
     if not frame.IsFixed():
-        raise ValueError("当前挂载夹具只支持明确固定的参考台架")
-    # 立方配重的质量是协议规定值；尺寸按名义钢密度确定，不用于材料强度结论。
+        raise ValueError("The current mounting fixture supports only an explicitly fixed reference test stand")
+    # The mass of the cube counterweight is the value specified by the protocol; its size is determined from the nominal steel density and is not used for material strength conclusions.
     edge = (mass_kg / 7850.0) ** (1 / 3)
     load = ch.ChBody()
     load.SetName("benchmark_payload")
@@ -89,7 +89,7 @@ def add_hanging_cable_load(
         direction = direction / direction.Length()
         load.AccumulateForce(load_acc, force, load.GetPos(), False)
         drum.AccumulateTorque(drum_acc, direction * (-radius_m * tension), False)
-        # 固定试架承担导向传动的反力/反扭，不假装算出了实际绳绕卷筒的局部轴承载荷。
+        # The fixed test frame carries the reaction force/torque of the guided transmission; it does not pretend to have computed the local bearing load of the rope actually wound on the drum.
         frame.AccumulateForce(frame_acc, -force, load.GetPos(), False)
         frame.AccumulateTorque(frame_acc, direction * (radius_m * tension), False)
         fixture.tension_n = tension
@@ -113,7 +113,7 @@ def add_hanging_cable_load(
 
     model.before_step = before
     apply_tension(stiffness_n_m * preload)
-    # 复制暴露给记录器的字典，不修改原装载器闭包中的机械刚体/累加器列表。
+    # Copy the dictionary exposed to the recorder; do not modify the machine rigid body/accumulator lists in the closure of the original loader.
     model.objects["bodies"] = {**b, "benchmark_payload": load}
     model.objects["fixture_declarations"] = [
         dict(
@@ -139,11 +139,11 @@ def add_hanging_cable_load(
 def prepared_with_source_fixture_joint(
     prepared_path, original_scene_path, joint_id, *, purpose
 ):
-    """恢复原源明确声明的环境移动副；不把它冒充实体CAD导轨。
+    """Restore the environment prismatic joint explicitly declared by the original source; do not pass it off as a solid CAD guide rail.
 
-    调用者须先独立确认该副属于测试环境防摆/导向，并在purpose写清来源。
-    几何准备视图只移除这个环境副；正式scene/compile的实体连接校验不变。
-    这里只还原原轴、初态和阻尼，后续仍由现有build_native创建和推进。
+    The caller must first independently confirm that this joint belongs to the test environment anti-sway/guide, and state its source clearly in purpose.
+    The geometry preparation view removes only this environment joint; the solid connection checks of the formal scene/compile are unchanged.
+    Here only the original axis, initial state and damping are restored; the existing build_native still creates and advances them afterwards.
     """
     import copy
     import json
@@ -153,22 +153,22 @@ def prepared_with_source_fixture_joint(
     )
 
     if not isinstance(purpose, str) or not purpose.strip():
-        raise ValueError("必须说明原源环境约束的用途与证据；不能自动把失败机械副当环境")
+        raise ValueError("The purpose and evidence of the original source environment constraint must be stated; a failing machine joint cannot be automatically treated as environment")
     prepared_file = Path(prepared_path).resolve(strict=True)
     original_file = Path(original_scene_path).resolve(strict=True)
     prepared = json.loads(prepared_file.read_text(encoding="utf-8"))
     original = load_model_scene(original_file)
     candidates = [x for x in original.get("joints", []) if x["id"] == joint_id]
     if len(candidates) != 1:
-        raise ValueError("原scene必须唯一声明所指定环境副")
+        raise ValueError("The original scene must declare the specified environment joint uniquely")
     source_spec = candidates[0]
     if source_spec["type"] != "prismatic":
-        raise ValueError("本接口只恢复已明确指定的源环境prismatic，不接管机械轴承")
+        raise ValueError("This interface restores only the explicitly specified source environment prismatic; it does not take over the machine bearings")
     if any(x["id"] == joint_id for x in prepared.get("joints", [])):
-        raise ValueError("准备视图仍含此副，不能重复添加环境约束")
+        raise ValueError("The preparation view still contains this joint; the environment constraint must not be added again")
     records = {x["id"]: x for x in prepared["bodies"]}
     if any(source_spec["body_" + side] not in records for side in ("a", "b")):
-        raise ValueError("原环境副所引用的真实刚体不在prepared中")
+        raise ValueError("The real rigid body referenced by the original environment joint is not in prepared")
     scale = 0.001 if original["units"] == "mm" else 1.0
     spec = copy.deepcopy(source_spec)
     spec["anchor"] = [float(x) * scale for x in source_spec["anchor"]]
@@ -182,7 +182,7 @@ def prepared_with_source_fixture_joint(
             for point in source_spec["region_" + side]["points"]
         ]
         region["radius"] = float(source_spec["region_" + side]["radius"]) * scale
-    # 原理想环境副没有可脱开的CAD连接区，不能让运行器按材料间距自动删副。
+    # The original ideal environment joint has no detachable CAD connection zone, so the runner must not automatically delete the joint according to material spacing.
     spec["source_declared_exact"] = True
     prepared.setdefault("joints", []).append(spec)
     record = {

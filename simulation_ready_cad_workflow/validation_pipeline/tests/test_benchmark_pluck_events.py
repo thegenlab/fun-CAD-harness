@@ -1,4 +1,4 @@
-"""和弦不能被当作单事件；原生记录器保留逐件事件供人审。以下为接口单测。"""
+"""A chord must not be treated as a single event; the native recorder keeps per-piece events for human review. The following are interface unit tests."""
 
 import json
 import math

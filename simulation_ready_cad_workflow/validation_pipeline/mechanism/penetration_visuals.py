@@ -323,28 +323,28 @@ def _render_event(
     elevation, azimuth = _view_angles(event.get("contact_normal_abs"))
     context.view_init(elev=24, azim=-56)
     closeup.view_init(elev=elevation, azim=azimuth)
-    context.set_title("整机中的位置", fontsize=14, fontweight="bold", pad=10)
-    closeup.set_title("穿模位置特写", fontsize=16, fontweight="bold", pad=10, color="#a72121")
+    context.set_title("Position in the whole machine", fontsize=14, fontweight="bold", pad=10)
+    closeup.set_title("Close-up of interpenetration location", fontsize=16, fontweight="bold", pad=10, color="#a72121")
 
     info.axis("off")
     time_s = float(event.get("time_s") or 0.0)
     source_index = int(event.get("source_sample_index") or 0)
-    info.text(0.0, 0.96, "实体穿模证据", fontsize=20, fontweight="bold", color="#17212b", va="top")
-    info.text(0.0, 0.86, f"工况  {load_case_id}", fontsize=12.5, color="#405164", va="top")
-    info.text(0.0, 0.79, f"时间  {time_s:.4f} s", fontsize=15, fontweight="bold", color="#17212b", va="top")
-    info.text(0.0, 0.72, f"原始轨迹帧  {source_index}", fontsize=13, color="#17212b", va="top")
-    info.text(0.0, 0.62, "碰撞零件", fontsize=12, fontweight="bold", color="#526172", va="top")
+    info.text(0.0, 0.96, "Solid penetration evidence", fontsize=20, fontweight="bold", color="#17212b", va="top")
+    info.text(0.0, 0.86, f"Operating condition  {load_case_id}", fontsize=12.5, color="#405164", va="top")
+    info.text(0.0, 0.79, f"Time  {time_s:.4f} s", fontsize=15, fontweight="bold", color="#17212b", va="top")
+    info.text(0.0, 0.72, f"Raw trajectory frame  {source_index}", fontsize=13, color="#17212b", va="top")
+    info.text(0.0, 0.62, "Colliding parts", fontsize=12, fontweight="bold", color="#526172", va="top")
     info.text(0.0, 0.56, pair[0], fontsize=11, color="#267fca", va="top", wrap=True)
     info.text(0.0, 0.49, pair[1], fontsize=11, color="#d47d15", va="top", wrap=True)
-    info.text(0.0, 0.37, "最大检出穿入", fontsize=12, fontweight="bold", color="#526172", va="top")
+    info.text(0.0, 0.37, "Maximum detected penetration", fontsize=12, fontweight="bold", color="#526172", va="top")
     info.text(0.0, 0.28, f"{depth_mm:.4f} mm", fontsize=24, fontweight="bold", color="#c62828", va="top")
     info.text(
         0.0, 0.13,
-        "红点：检测到的接触位置\n红色半透明框：局部重叠邻域\n蓝/橙：发生穿模的两个 STEP 实体",
+        "Red dot: detected contact position\n Red translucent box: local overlap neighborhood\n Blue/orange: the two STEP solids that interpenetrate",
         fontsize=10.5, color="#5d6a78", linespacing=1.55, va="top",
     )
     fig.suptitle(
-        "保存的真实物理轨迹 · 未重跑仿真",
+        "Saved physical trajectory | simulation not rerun",
         x=0.02, y=0.985, ha="left", fontsize=10.5, color="#647487",
     )
     output.parent.mkdir(parents=True, exist_ok=True)

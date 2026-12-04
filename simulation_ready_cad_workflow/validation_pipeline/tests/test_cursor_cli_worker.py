@@ -15,12 +15,14 @@ from ..cold_start.worker_factory import (
     default_worker_model,
     normalize_worker_provider,
 )
+from ..slim_harness import host_mode
 from ..slim_harness.cli import create_project, start
 from ..slim_harness.construction import recover_author_session, worker_for
 from ..slim_harness.construction_budget import BudgetConfig, initialize_budget
 
 
 class CursorWorkerFactoryTests(unittest.TestCase):
+    @patch.object(host_mode, "native_windows", lambda: False)
     def test_aliases_and_defaults_select_cursor_cli(self) -> None:
         self.assertEqual("cursor", normalize_worker_provider("cursor_agent"))
         self.assertEqual("cursor", normalize_worker_provider("cursor_cli"))
@@ -40,6 +42,8 @@ class CursorWorkerFactoryTests(unittest.TestCase):
 
 class CursorCliWorkerTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.object(host_mode, "native_windows", return_value=False))
+        self.enterContext(patch("simulation_ready_cad_workflow.validation_pipeline.cold_start.cursor_worker.ProcessContainment"))
         invocation = patch("simulation_ready_cad_workflow.validation_pipeline.cold_start.cursor_worker.cli_command",
                            side_effect=lambda command: command)
         invocation.start()

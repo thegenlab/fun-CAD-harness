@@ -107,6 +107,18 @@ class DashboardLiveWorkflowTests(unittest.TestCase):
             self.assertEqual(2, data["returned"])
             self.assertEqual("pending_audit", data["tests"][1]["geometry_audit"]["status"])
 
+    def test_experiment_arm_hides_harness_test_progress(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            directory, run, state = project(root, schema_version="slim_harness_workflow_v1", phase="author")
+            state["request"]["experiment_arm"] = "C"
+            state["request"]["mode"] = "custom"
+            write(directory / "workflow.json", state)
+            write(run / "design/scene.json", {"tests": [{"id": "clock"}]})
+            data = read_live_project(workspace_root=root, run_dir=run)["live_workflow"]
+            self.assertEqual("C", data["experiment_arm"])
+            self.assertEqual({}, data["test_progress"])
+
     def test_interrupted_test_is_not_reported_as_unrun(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

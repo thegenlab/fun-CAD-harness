@@ -1,9 +1,9 @@
-"""旧源已声明本构的忠实接入：只构造源载荷并更新内力，绝不推进时间。
+"""Faithful integration of constitutive laws already declared by the legacy source: only build the source loads and update internal forces; never advance time.
 
-来源：mechanism/compound_runtime.py 的exact pins、soft limits和compliant surfaces；
-mechanism/detent_slider_runtime.py 的两bushing、有限gate、预载和行程stop。
-整源CAD入口的质量/惯量来自OCCT，不声称与旧估算质量整体等价。
-单独的plain两体组件入口忠实保留旧声明质量/包围盒惯量，且明确不代表完整源CAD。
+Source: the exact pins, soft limits and compliant surfaces of mechanism/compound_runtime.py;
+mechanism/detent_slider_runtime.py the two bushing, finite gate, preload and travel stop.
+The mass/inertia of the whole-source CAD entry comes from OCCT; it is not claimed to be equivalent overall to the legacy estimated mass.
+The standalone plain two-body component entry faithfully keeps the legacy declared mass/bounding-box inertia, and explicitly does not represent the complete source CAD.
 """
 
 from pathlib import Path
@@ -255,7 +255,7 @@ def prepare_laws(
                 for ref in contact["moving_component_refs"]:
                     name, sid = ref.split("/", 1)
                     suppressed.setdefault(mapping[name], set()).add(sid)
-            # 原旧builder只从native碰撞中移除指定柔顺胶条，完整源网格、质量、惯量仍保留。
+            # The original legacy builder removes only the specified compliant rubber strip from native collision; the complete source mesh, mass and inertia are still kept.
             for group, excluded in suppressed.items():
                 record = records[group]
                 remaining = [
@@ -466,7 +466,7 @@ class LegacyLaws:
         c = self.c
         spec = prismatic_detent_latch_from_dict(d["family_spec"])
         mapping = d["body_mapping"]
-        # 原detent_slider_runtime物理支路指定ADMM处理接触和bushing矩阵，不能沿用PSOR。
+        # The physics branch of the original detent_slider_runtime specifies ADMM for handling contact and the bushing matrix; PSOR must not be reused.
         solver = c.ChSolverADMM()
         solver.SetMaxIterations(500)
         solver.SetTolerance(1.0e-10)
@@ -613,7 +613,7 @@ class LegacyLaws:
             effort = max(
                 -row["cap"], min(row["cap"], limit - j.free_axis_damping_n_m_s_rad * speed)
             )
-            # 原更新只给child轴阻尼/限位，parent_damping_torque为None；照源保留。
+            # The original update gives only the child axis damping/limits, and parent_damping_torque is None; keep it as in the source.
             self.torque(
                 row["child_key"], axis * effort, "compound original bounded axis damping/soft limit"
             )
@@ -876,7 +876,7 @@ class LegacyLaws:
             active = bool(state["transmission_active"])
             row["bushing"].SetStiffnessMatrix(row["stiffness"] if active else row["zero"])
             row["bushing"].SetDampingMatrix(row["damping"] if active else row["zero"])
-            # 与原set_limit_forces一致：cam压下坐标是其轴的反向，凸轮转角从不强制。
+            # Consistent with the original set_limit_forces: the cam press coordinate is the reverse of its axis, and the cam rotation angle is never forced.
             axis = np.array(j.axis_abs) * (-1 if row["cam"] else 1)
             position = float((self.vec(child.GetPos()) - row["initial_position"]) @ axis)
             speed = float(self.vec(child.GetPosDt()) @ axis)
@@ -1099,7 +1099,7 @@ class LegacyLaws:
         )
         torque = np.array(torque) + axis * limit
         force = np.array(force)
-        # 当整把夹钳被抬起时，下臂是运动参考；内部弹性在两端成对作用，而非暗自固定到世界。
+        # When the whole clamp is lifted, the lower arm is the motion reference; internal elasticity acts in pairs at both ends rather than being secretly fixed to the world.
         self.force(row["child_key"], force, b, "source plain bearing and axis spring")
         self.force(row["parent_key"], -force, a, "source bearing reaction")
         self.torque(row["child_key"], torque, "source axis spring and finite angle stop")
@@ -1369,7 +1369,7 @@ class LegacyLaws:
         return row["port"]
 
     def commit_inputs(self, now, dt, model):
-        # 原液压内力依赖当前实际驱动是否撤去；在公共输入齐备后计算，再统一Update。
+        # The original hydraulic internal force depends on whether the current actual drive has been withdrawn; compute it after the common inputs are complete, then Update uniformly.
         for row in self.scissor_systems:
             original = row["original"]
             axis, a, b, length = self._cylinder(row)
@@ -1468,7 +1468,7 @@ class LegacyLaws:
             raise ValueError(
                 "Source steering-at-rest and chain bench require their declared fixed reference bodies"
             )
-        # 原steering胶囊是有限plain bearing；不加入ground_roll用于直行的转向锁死夹具。
+        # The original steering capsule is a finite plain bearing; the steering lock fixture used by ground_roll for straight travel is not added.
         supports = PlainRevoluteAdapter().physical_supports(None, SimpleNamespace(family_spec=None))
         threshold = RevoluteKinematicThresholds()
         origin = c.ChVector3d(*steer["anchor_abs_m"])
@@ -1715,12 +1715,12 @@ class LegacyLaws:
         }
 
     def after_step(self, now, dt):
-        # 内力系数不随结果调整；状态供绑定/记录读取。
+        # The internal force coefficients are not adjusted according to results; the state is for binding/recorder reading.
         pass
 
 
 class CylinderForcePort:
-    """原液压缸实际两锚点力对；仅此人工输入由公共Action控制。"""
+    """The actual force pair at the two anchor points of the original hydraulic cylinder; only this manual input is controlled by the common Action."""
 
     kind = "source_cylinder_force_pair"
 
@@ -1765,10 +1765,10 @@ class CylinderForcePort:
 
 
 def build_plain_revolute_component(source_dir, step_s):
-    """忠实复用旧plain运行器的两体组件；明确不补未选中零件或未知材料。
+    """Faithfully reuse the two-body component of the legacy plain runner; explicitly do not add unselected parts or unknown materials.
 
-    source_dir保存原plan/load/完整assembly与contract副本和原相对路径网格。
-    原质量、包围盒惯量、有限支持和原碰撞范围都保持；不代表完整CAD通过。
+    source_dir Save copies of the original plan/load/complete assembly and contract, and the meshes with their original relative paths.
+    The original mass, bounding-box inertia, finite support and original collision range are all kept; it does not represent a complete CAD pass.
     """
     import json, hashlib
     from types import SimpleNamespace

@@ -41,12 +41,46 @@ SAMPLE_RESULT = {
 }
 
 
-def test_full_mode_passthrough():
-    assert transform_feedback(SAMPLE_RESULT, "full") is SAMPLE_RESULT
+DIGEST = "0123456789abcdef" * 4
 
 
-def test_none_mode_passthrough():
-    assert transform_feedback(SAMPLE_RESULT, None) is SAMPLE_RESULT
+def test_full_mode_keeps_a_result_without_digests_as_it_is():
+    assert transform_feedback(SAMPLE_RESULT, "full") == SAMPLE_RESULT
+
+
+def test_none_mode_is_full_mode():
+    assert transform_feedback(SAMPLE_RESULT, None) == SAMPLE_RESULT
+
+
+def test_full_mode_leaves_out_digests_and_keeps_everything_else():
+    result = {
+        **SAMPLE_RESULT,
+        "criteria_sha256": DIGEST,
+        "source_bindings": {"/project/design/scene.json": DIGEST, "/project/design/arm.step": DIGEST},
+        "execution_implementation": {"/harness/runner.py": DIGEST},
+        "pending_tests": [],
+        "template_result": {},
+        "geometry": {
+            "scene_sha256": DIGEST,
+            "errors": [],
+            "source_bindings": [{"source_file": "/project/design/arm.step", "source_sha256": DIGEST, "solid_count": 2}],
+            "bodies": [{"id": "arm", "mass_kg": 0.9, "mesh_sha256": DIGEST,
+                        "source_components": [{"solid_id": "solid_1", "sha256": DIGEST}, {"sha256": DIGEST}]}],
+        },
+    }
+    feedback = transform_feedback(result, "full")
+    assert feedback == {
+        **SAMPLE_RESULT,
+        "pending_tests": [],
+        "template_result": {},
+        "geometry": {
+            "errors": [],
+            "source_bindings": [{"source_file": "/project/design/arm.step", "solid_count": 2}],
+            "bodies": [{"id": "arm", "mass_kg": 0.9, "source_components": [{"solid_id": "solid_1"}]}],
+        },
+    }
+    assert result["source_bindings"]["/project/design/scene.json"] == DIGEST, "The result itself is not changed"
+    assert result["geometry"]["bodies"][0]["mesh_sha256"] == DIGEST
 
 
 def test_binary_strips_assertions():

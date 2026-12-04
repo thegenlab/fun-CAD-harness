@@ -23,15 +23,7 @@ import uuid
 
 
 LEDGER_NAME = "construction_budget.json"
-# Simulation wall time is not charged either, but a simulation, unlike a wait,
-# starts only while work time remains. A "simulation" session overrides only
-# Harness-side waiting (see _settle); "simulation_wait" is the worker's own
-# exclusion for a simulation shell command the author is blocked on, so it
-# overrides agent time like the other waits but is never gated itself: the
-# simulation it accompanies already passed the gate when it started.
-EXCLUDED_KINDS = frozenset({"environment_setup", "human_intervention", "provider_wait", "stalled_wait",
-                            "simulation", "simulation_wait"})
-_UNGATED_KINDS = EXCLUDED_KINDS - {"simulation"}
+EXCLUDED_KINDS = frozenset({"environment_setup", "human_intervention", "provider_wait", "stalled_wait"})
 
 
 # Construction budgets a run may choose, in hours.
@@ -231,17 +223,11 @@ class ProjectBudget:
             if end > start:
                 intervals.append((min(end, now), session["kind"]))
         # Excluded activities override parent agent intervals: installing a
-        # dependency inside a model tool call is still environment setup. A
-        # simulation session overrides Harness-side waiting only; an author who
-        # keeps working while a background simulation runs stays charged, while
-        # the worker's "simulation_wait" scopes a blocking simulation command.
+        # dependency inside a model tool call is still environment setup.
         boundaries = sorted({start, now, *(end for end, _ in intervals)})
         for left, right in zip(boundaries, boundaries[1:]):
             kinds = {kind for end, kind in intervals if end > left}
-            excluded = kinds & EXCLUDED_KINDS
-            if "agent" in kinds:
-                excluded.discard("simulation")
-            reasons = sorted(excluded)
+            reasons = sorted(kinds & EXCLUDED_KINDS)
             pause = state.get("pause")
             if pause or reasons:
                 reason = pause["reason"] if pause else reasons[0]
@@ -345,7 +331,7 @@ class ProjectBudget:
         """Track live work; nested processes sharing a project never double count.
 
         heartbeat=False is useful only for an externally heartbeating monitor.
-        Excluded waits are allowed even when the work budget has run out.
+        Excluded kinds are allowed even when the work budget has run out.
         """
         if not isinstance(kind, str) or not kind.strip():
             raise ValueError("Activity needs a kind")
@@ -357,7 +343,7 @@ class ProjectBudget:
         def begin(state, now):
             snapshot = self._snapshot(state)
             key = "remaining_seconds" if kind == "completion_summary" else "work_remaining_seconds"
-            if kind not in _UNGATED_KINDS and snapshot[key] <= 0:
+            if kind not in EXCLUDED_KINDS and snapshot[key] <= 0:
                 raise BudgetExhausted(snapshot)
             state["sessions"][token] = {**session, "heartbeat_monotonic": now}
 

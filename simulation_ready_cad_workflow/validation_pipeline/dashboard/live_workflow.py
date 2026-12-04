@@ -223,7 +223,9 @@ def _slim_test_progress(project: Path, state: dict[str, Any], running: bool) -> 
     if state.get("schema_version") != "slim_harness_workflow_v1":
         return {}
     run = project / "runs" / f"r{int(state['revision']):02d}"
-    if state.get("request",{}).get("mode")=="free":
+    if state.get("request",{}).get("experiment_arm") in {"A","B","C"}:
+        return {}
+    if state.get("request",{}).get("mode") in {"benchmark","free","custom"}:
         saved=_read_json(project/"template-progress.json")
         attempt=Path(saved.get("attempt", "."))
         if not attempt.is_relative_to(run):return {}
@@ -325,12 +327,16 @@ def _workflow(identity: Any, state: dict[str, Any]) -> dict[str, Any]:
     if construction is None and running and started:
         elapsed = max(elapsed or 0.0, (now - started).total_seconds())
     revision = progress.get("revision", state.get("revision"))
+    from ..slim_harness.host_mode import SANDBOX_NONE
+    isolation = state.get("isolation")
     request = state["request"]
     return {
+        "unsandboxed": isinstance(isolation, dict) and isolation.get("sandbox") == SANDBOX_NONE,
         "project_id": identity.project_id,
         "workflow_kind": "slim_harness" if state.get("schema_version") == "slim_harness_workflow_v1" else "cold_start",
         "title": request.get("title") or request.get("brief") or identity.project_id,
         "brief": request.get("brief") or "",
+        "experiment_arm": request.get("experiment_arm"),
         "phase": progress.get("phase", state.get("phase", "")),
         "revision": revision,
         "status": status,

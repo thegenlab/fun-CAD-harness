@@ -6,25 +6,59 @@ on:
   pull_request:
 
 jobs:
-  unit:
+  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       PYTHONNOUSERSITE: "1"
     steps:
       - uses: actions/checkout@v4
+      - name: Check export provenance
+        run: |
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+          record = json.loads(Path('.export.json').read_text())
+          assert re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', record['source_commit'])
+          assert record['spec'] == 'open_source/funcadbench/harness'
+          assert type(record['dirty']) is bool
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: mamba-org/setup-micromamba@v2
         with:
           environment-file: environment-cad.yml
           cache-environment: true
-      - name: Python tests (PyChrono tests are skipped without the physics environment)
+      - name: Python tests
         shell: bash -el {0}
         run: |
           export LD_LIBRARY_PATH="$CONDA_PREFIX/lib"
           python -X utf8 scripts/run_tests.py
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - name: Dashboard script tests
-        # test_workbench_parts.cjs needs a locally bundled viewer module (PARTS_MODULE) and three.js.
-        run: node --test $(ls simulation_ready_cad_workflow/validation_pipeline/tests/*.cjs | grep -v test_workbench_parts.cjs)
+        run: |
+          npm install --no-save --package-lock=false three@0.160.0
+          pipeline=simulation_ready_cad_workflow/validation_pipeline
+          export PARTS_MODULE="$PWD/$pipeline/dashboard/static/parts3d.js"
+          node --test "$pipeline"/tests/*.cjs "$pipeline"/tests/*.mjs
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CAD and PyChrono
+        run: py -3.12 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup setup
+      - name: Check the native installation
+        run: py -3.12 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup doctor
+      - name: Windows unit tests
+        shell: pwsh
+        run: |
+          $tests = 'simulation_ready_cad_workflow/validation_pipeline/tests'
+          $files = Get-ChildItem "$tests/*" -File -Include test_windows_*.py,test_slim_input_windows.py,test_native_windows_*.py,test_bench_setup_windows.py
+          if (!$files) { throw 'No Windows test modules in this release' }
+          $modules = $files | ForEach-Object { "simulation_ready_cad_workflow.validation_pipeline.tests.$($_.BaseName)" }
+          & "$HOME/.funcad/envs/cad/python.exe" -X utf8 -m unittest @modules

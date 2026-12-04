@@ -1,281 +1,342 @@
-# FunCAD-Harness
+<p align="center"><img src="assets/readme/logo.svg" width="84" alt="FunCAD"></p>
 
-[中文版](README.zh-CN.md)
+<h1 align="center">FunCAD-Harness</h1>
 
-**Coding agents design functional CAD mechanisms, and a physics harness tells
-them whether the mechanisms actually work.**
+<p align="center"><b>Coding agents design CAD mechanisms. A physics harness tells them whether the mechanisms actually work.</b></p>
 
-FunCAD-Harness is the harness from the paper *Can It Actually Work? Synthesizing
-Functional CAD Mechanisms*. A coding agent (Codex CLI, Claude Code, …) builds a
-mechanism as CAD source and STEP geometry from a natural-language task. The
-harness turns the original geometry into a PyChrono simulation, an independent
-reviewer agent binds the task's functional tests to this particular design, and
-the measured results go back to the agent for the next revision — until the
-mechanism passes or the budget runs out.
+<p align="center">
+  <a href="https://thegenlab.ai/funcad/"><img src="assets/readme/project.svg" height="30" alt="Project page"></a>
+  <a href="https://arxiv.org/abs/2610.26861"><img src="assets/readme/paper.svg" height="30" alt="Paper"></a>
+  <a href="https://thegenlab.ai/funcad/demo/"><img src="assets/readme/demo.svg" height="30" alt="Demo"></a>
+  <a href="https://github.com/thegenlab/funcadbench"><img src="assets/readme/benchmark.svg" height="30" alt="FunCADBench"></a>
+  <a href="https://github.com/thegenlab/fun-CAD-harness"><img src="assets/readme/harness.svg" height="30" alt="FunCAD-Harness"></a>
+  <a href="https://github.com/thegenlab/funcadbench-leaderboard"><img src="assets/readme/leaderboard.svg" height="30" alt="Leaderboard"></a>
+</p>
 
-[Project page](https://thegenlab.ai/funcad/) · Paper (arXiv link coming soon) ·
-[Citation](#citation)
+[Chinese edition](README.zh-CN.md)
+
+## What this is
+
+FunCAD-Harness lets a coding agent design a working mechanism. The agent (Codex CLI, Claude Code,
+Kimi CLI, or your own) builds the mechanism as CAD source and STEP geometry from a written task. The
+harness turns that geometry into a PyChrono simulation, a reviewer agent binds the task's functional
+tests to this particular design, and the measured results go back to the agent for the next
+revision, until the mechanism passes or the budget runs out. Whether it works is decided by the
+program, from the simulation; no model judges.
 
 ```
-task prompt ─▶ author agent ─▶ CAD source + STEP ─▶ harness prepares geometry
-                    ▲                                        │
-                    │                                        ▼
-         feedback & evidence ◀── PyChrono tests ◀── reviewer binds tests
+task ─▶ author agent ─▶ CAD source + STEP ─▶ harness prepares geometry
+              ▲                                        │
+              │                                        ▼
+   feedback & evidence ◀── PyChrono tests ◀── reviewer binds tests
 ```
 
-What is in this repository:
+Use it in two ways:
 
-- the harness: run loop, budgets, geometry preparation, contact and joint
-  modelling, physics runtime and evidence (`simulation_ready_cad_workflow/validation_pipeline`);
-- the generic task-template library the agents write tests with (`benchmark_templates/*.py`);
-- a web GUI to start runs and watch them live (agent trajectory, CAD history,
-  3D viewer, simulation replays);
-- agent integrations for **Codex CLI** and **Claude Code**, plus experimental
-  Cursor CLI and Kimi CLI.
+- **Build a mechanism of your own** from a description of what it must do.
+- **Run a model through [FunCADBench](https://github.com/thegenlab/funcadbench)**, the benchmark of 46
+  mechanism-design tasks, under the fixed conditions of its harness track.
 
-The FunCADBench benchmark (46 mechanism families, task templates and results)
-is not part of this release; *free creation* mode, where you describe a new
-mechanism, is fully supported.
+On Linux and WSL2, everything an agent does runs in the sandbox that setup installs: it sees only the files of its own run and reaches no
+network address except its model service.
 
 ## Quick start
 
-There are three ways to run an experiment. All three run the same harness
-command line, so you can mix them — for example start a run from your coding
-agent and watch it in the GUI.
-
-| Way | How | Good for |
-|---|---|---|
-| **1. Ask your coding agent** | open Claude Code or Codex in this repository and say *"Read README.md and run a folding stool."* | the quickest start: the agent installs, starts the run and reports back |
-| **2. GUI** | `scripts/funcad-gui` (or Docker), then the **New task** page | watching runs live, parallel runs and queues, stop/resume |
-| **3. Command line** | `scripts/funcad create --mode free --project … --task …` with parameters | scripts and batches of experiments |
-
-### 1. Ask your coding agent
-
-Clone the repository, open your coding agent (Claude Code, Codex CLI, …) in it
-and ask, for example:
-
-> Read README.md and run a folding stool.
-
-(or 「看看 README.md，跑一个折叠凳」). The agent follows
-[Running an experiment from a coding agent](#running-an-experiment-from-a-coding-agent):
-it installs the environment if needed, starts the run with the command line,
-starts the GUI so you can watch, and tells you how the run ended. Your coding
-agent only operates the harness; the mechanism itself is designed by the author
-and reviewer agents the harness starts (Codex CLI by default), so their CLI must
-be logged in.
-
-### Installation
-
-You need an account for one coding agent: [Codex CLI](https://github.com/openai/codex)
-(ChatGPT login or `OPENAI_API_KEY`) or [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-(Claude login or `ANTHROPIC_API_KEY`). Then choose **one** of the two
-installation paths. Both end in the same GUI.
-
-#### Option A — Docker (recommended)
-
-Docker keeps everything in one image and also isolates the programs the agents
-write and run. On Linux or macOS:
+Linux x86-64, about 12 GB of disk, and one agent CLI installed and logged in as you normally use it:
+[Kimi CLI](https://www.kimi.com/code), [Codex CLI](https://github.com/openai/codex) or
+[Claude Code](https://docs.anthropic.com/en/docs/claude-code).
 
 ```bash
 git clone https://github.com/thegenlab/fun-CAD-harness.git
-cd fun-CAD-harness
-scripts/funcad-docker codex-login      # once; or: scripts/funcad-docker claude-login
-scripts/funcad-docker                  # builds the image and starts the GUI
+cd funcad-harness
+
+# environments, the sandbox, and the profile of your agent CLI; any Python 3.10 or newer
+python3 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup setup -a codex
+export PATH="$HOME/.funcad/bin:$PATH"
+
+funcad bench doctor            # checks the installation; calls no model
 ```
 
-Open the `http://127.0.0.1:8765/launch#human=…` link printed in the log.
-Runs are saved in `./runs`. Logins are stored in `~/.codex` / `~/.claude` and
-shared with the agent CLIs on your host, so an existing host login works too
-(except Claude Code on macOS, which keeps its login in the Keychain: use
-`claude-login` or `ANTHROPIC_API_KEY`). To use API keys instead, export
-`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` before starting. The first build
-downloads about 10 GB (mostly PyChrono and its numerical libraries). On Apple
-Silicon Macs the x86-64 image runs under Docker Desktop's emulation, which is
-slower but works.
+Setup installs everything under `~/.funcad` and changes no system file. `-a` is `kimi`, `codex` or
+`claude-code`; run it once per agent you want to use.
 
-On Windows (Docker Desktop, PowerShell): `mkdir runs`, set
-`$env:HOME = $env:USERPROFILE`, then `docker compose up --build`.
+### Build a mechanism of your own
 
-#### Option B — conda
-
-Linux x86-64 (tested) or Windows x86-64; on macOS use Docker. Requires
-[Miniforge](https://conda-forge.org/download/), conda or micromamba,
-and the agent CLI on your `PATH` (`npm install -g @openai/codex` and/or
-`npm install -g @anthropic-ai/claude-code`). On Linux, Claude Code runs the
-author's shell commands in its own sandbox, which needs `bubblewrap` and `socat`
-(`sudo apt install bubblewrap socat`).
+Write what the mechanism must do, with measurable functional requirements, in a text file (four
+examples are in [`examples/tasks/`](examples/tasks)), and start a run:
 
 ```bash
-git clone https://github.com/thegenlab/fun-CAD-harness.git
-cd fun-CAD-harness
-scripts/setup_conda.sh      # creates funcad-cad and funcad-chrono, writes .env
-scripts/funcad-gui          # starts the GUI on http://127.0.0.1:8765
+funcad --worker-provider codex --reasoning high --tier light \
+    create --mode free --construction --reviewer-reasoning high \
+    --project cam_toy --task examples/tasks/cam_follower_toy.md
+
+funcad resume cam_toy          # continues a stopped run with its remaining budget
 ```
 
-On Windows use `scripts\setup_conda.ps1` and `scripts\funcad-gui.ps1` in
-PowerShell. Open the `/launch#human=…` link the GUI prints.
+The command runs until the run ends: when the mechanism passes, when the budget is used up, or when
+the agent's login or quota needs you. The project is written to `.runtime_runs/projects/cam_toy/`
+under the directory you start it in, or under `--workspace DIR` (an option of `funcad`, before
+`create`).
 
-> In conda mode the agents and the programs they write run directly on your
-> machine with your user's permissions. Use Docker or a dedicated machine/VM if
-> that is not acceptable — see [docs/security.md](docs/security.md).
+## GUI
 
-### 2. Start a run in the GUI
-
-![The New task page](docs/images/new-task.png)
-
-1. On the **New task** page, pick an example (e.g. *cam follower toy*) or write
-   your own mechanism description.
-2. Choose the agent (Codex CLI or Claude Code), model and reasoning level, the
-   budget tier, the total time limit and the per-simulation limit. The
-   recommended defaults are the *high* tier with 5 h and 10 min; *light* with
-   1 h is a quick first try. Simulation time does not count toward the total
-   limit, and a simulation still running at its limit keeps running — up to
-   twice the limit, capped at a 30-minute ceiling — before it counts as a
-   timeout.
-3. Click **Start now (parallel)** to run it alongside anything already running,
-   or **Add to queue (serial)** to start it automatically, in order, once the
-   current runs have finished. You can come back to the New task page at any
-   time to add more experiments.
-4. The **Run monitor** page (`/runs`) lists every experiment with how long it
-   has been running, its phase, budget use, latest agent activity and result,
-   and refreshes itself every few seconds. Each card plays a short animation of
-   the newest recorded motion; click it to open the full 3D motion replay. It has **Stop**, **Resume** and
-   queue controls; **Open details** leads to the live project view with the
-   agent's trajectory, each CAD revision, the 3D model, simulation results and
-   replays.
-
-The environment panel on the New task page shows whether the CAD and PyChrono
-interpreters and the agent CLIs are ready, with a fix hint for anything missing.
-The language switch (中文 / English) is in the page header.
-
-### 3. Command line
-
-The GUI starts the same command you can run yourself. `scripts/funcad` runs it
-with the environments from `.env` (Windows: `scripts\funcad.ps1`; Docker:
-`scripts/funcad-docker cli …`, with your own task files in `./tasks`):
+From the root of the FunCAD-Harness checkout you used for setup, start the dashboard:
 
 ```bash
-scripts/funcad --worker-provider claude_code --reasoning high --tier light \
-  create --mode free --construction --project cam_toy --task examples/tasks/cam_follower_toy.md
-
-scripts/funcad resume cam_toy
+funcad-dashboard --workspace-root . --enable-launch
 ```
 
-The command runs until the experiment ends. Watch it in the GUI
-(`scripts/funcad-gui`), whose Run monitor lists every project, including runs
-started from the command line.
+Open the full **New task** link printed in the terminal, including its
+`#human=…` fragment. Describe a task or load an example, choose an agent and a
+budget, then select **Start now** or **Add to queue**. Queued tasks start in
+order when the active dashboard runs finish. Keep the server running. The
+**Run monitor** lets you stop or resume a run and open its CAD revisions,
+trajectory, simulation results and motion replays. Omit `--enable-launch` for
+a read-only dashboard, which can view other workspaces with `--workspace-root DIR`. The default port is 8765.
 
-## Command line reference
+![The New task page: mode, task description, agent, model, budget and time limits](docs/images/new-task.png)
 
-Without `--budget-hours` and `--simulation-timeout` a run gets its tier's
-recommended limits (`high`: 5 h total, 10 min per simulation).
-`--construction` (what the GUI uses, and the default for the `high` tier) runs
-the project under the construction supervisor, which keeps the loop going after
-agent mistakes. Projects live in `.runtime_runs/projects/<project>/` (task, workflow state,
-agent turns, every revision's design, test runs and evidence).
+## Windows
 
-| Agent | `--worker-provider` | Login | Status |
+Use **WSL2** for the full Linux sandbox, including FunCADBench.
+Follow the [Windows setup guide](docs/windows.md) for installation, agent login
+and PowerShell launchers.
+
+**Native Windows runs without a sandbox.** The agent and every program it writes
+run as your Windows user and can access your files and network. Use a trusted
+machine and agent. Free creation and the GUI are available, and every such run
+is marked unsandboxed. All FunCADBench commands, including local evaluation,
+are refused.
+
+## Run FunCADBench
+
+On Linux or WSL2, the harness track of FunCADBench compares models: every model runs in this harness with three hours
+of active time and one attempt per task, and the tests are bound by the same model in a new session.
+The tasks are in the [FunCADBench repository](https://github.com/thegenlab/funcadbench). After the quick start
+above, which installed the `funcad` command, give the installation a checkout of the benchmark once:
+
+```bash
+git clone https://github.com/thegenlab/funcadbench.git ../funcadbench
+funcad bench setup -a codex --benchmark ../funcadbench
+
+funcad bench doctor                                   # now also evaluates a known design and runs a model-free agent through a task
+funcad bench run -a codex -m <model> -j 8 -o runs/my-model
+funcad bench status runs/my-model
+```
+
+`-a` is the agent you set up: `kimi`, `codex`, `claude-code`, or your own.
+
+Running the same `bench run` command again continues an interrupted run: ended tasks are skipped and
+interrupted ones resume.
+
+### Submit to the leaderboard
+
+```bash
+funcad bench report runs/my-model --organization "My Lab"   # results.json and metadata.yaml
+funcad bench submit runs/my-model -o submission       # each task's design, binding, trajectories and time ledger
+```
+
+1. Publish the `submission` directory in a public data repository of your own (a Hugging Face dataset,
+   a GitHub repository or release, Zenodo), downloadable without logging in, and write its address into
+   `artifacts` of `metadata.yaml`. The leaderboard keeps no copy; the entry links to your repository.
+2. Open a pull request to the [leaderboard repository](https://github.com/thegenlab/funcadbench-leaderboard) that
+   adds `submissions/<yyyymm>_<model>_<agent>/` with `metadata.yaml` and `results.json`.
+
+`--organization` is who submits the entry, shown on the leaderboard. `results.json` carries each task's
+token usage as the agents reported it (input, cached input, cache writes, output), the constructor's and
+the reviewer's apart; the leaderboard prices the constructor's at the model's public API rates, as the
+paper does, so you do not enter a cost.
+
+Publish the `submission` directory, not the run directory: under `.benchmark-sandbox/` the run
+directory keeps each agent's private session files.
+
+`bench submit` redacts the recorded turns, results and time ledgers: the directories of the run, the
+Harness, the installation and home directories become `<RUN>`, `<HARNESS>`, `<FUNCAD_HOME>`, `~` or
+`/home/<USER>`, a host name like `ip-10-0-0-5` becomes `<HOST>`, and text shaped like an API key, token,
+private key or e-mail address becomes `<REDACTED:kind>`. Prompts, the agents' thoughts and outputs, token
+usage and session ids stay as recorded, and designs and bindings are not touched. `redaction.json` in the
+submission counts what was replaced. Read through the submission before publishing it all the same: a
+name or secret of another shape is not recognised. `--no-redact` keeps everything as recorded.
+
+---
+
+## Details
+
+### Platforms
+
+| Platform | Support |
+|---|---|
+| Linux x86-64 | Full sandbox, free creation, GUI and FunCADBench |
+| WSL2 (x86-64 Linux) | Full Linux sandbox, free creation, GUI and FunCADBench |
+| Native Windows | Free creation and GUI only. No sandbox or FunCADBench |
+| macOS | Unsupported |
+| Docker | Unsupported. The earlier image is gone. Run on a Linux host or WSL2 |
+
+### Requirements
+
+Linux x86-64 with `/usr/bin/python3` and CA certificates. Budget 2 CPU cores and 8 GiB of memory for
+each task that runs at the same time. The sandbox is built on unprivileged user namespaces; setup
+checks them and, where the system refuses them (Ubuntu 24.04 with AppArmor does), prints the one rule
+an administrator has to add. An interrupted setup continues when you run it again.
+
+### Agents and reasoning effort
+
+| Agent | `bench setup -a` and `bench run -a` | `--worker-provider` | Reasoning effort |
 |---|---|---|---|
-| Codex CLI | `codex` (default) | `codex login` or `OPENAI_API_KEY` | used in the paper |
-| Claude Code | `claude_code` | `claude` login or `ANTHROPIC_API_KEY` | supported |
-| Cursor CLI | `cursor` | `cursor-agent login` | experimental |
-| Kimi CLI | `kimi` | Kimi CLI login | experimental |
+| Codex CLI (releases 0.155.1 to 0.172.0) | `codex` | `codex` | `low` to `xhigh` |
+| Claude Code | `claude-code` | `claude` | with a Claude login, `high` only |
+| Kimi CLI | `kimi` | `kimi` | K3 has `low`, `high` and `max` |
+| Cursor CLI | `cursor` | `cursor` | part of the model name (`-m`); `--reasoning` does not change it |
 
-The independent reviewer defaults to Codex for Codex and Cursor authors and to
-the author's own agent otherwise; choose another with `--reviewer-provider` and
-`--reviewer-model`. Budgets, tiers, timeouts, models and environment
-variables are described in [docs/configuration.md](docs/configuration.md).
+- `bench run` uses `high` unless you name another with `--reasoning`; one run has one effort.
+- For a run of your own (`create`), give `--reasoning` and `--reviewer-reasoning` as in the quick
+  start: left out, they are `medium` for Claude Code and Kimi, which neither takes, and the turn is
+  refused.
+- Setup makes a private copy of the CLI's program and points the sandbox at your login. It supports
+  the official standalone installers; an npm installation, whose command is a launcher script, is
+  refused with a message.
+- For Cursor, setup also records the model list of your Cursor CLI (`cursor-agent models`); each turn's
+  model is checked against it. Run `bench setup -a cursor` again after updating the CLI.
+- With a Claude login, the sandbox's network policy admits only `claude-fable-5-1` at `high`. To run
+  another model through Claude Code, use your own endpoint.
 
-## Running an experiment from a coding agent
-
-These steps are for a coding agent (Claude Code, Codex, …) that a user asked to
-run an experiment in this repository. You operate the harness; do not design
-the mechanism yourself, and never edit files under `.runtime_runs/` or the
-harness to change a result.
-
-1. **Environment.** If `.env` is missing, run `scripts/setup_conda.sh`
-   (Windows: `scripts\setup_conda.ps1`; it takes 10–20 minutes). If the user
-   prefers Docker, use `scripts/funcad-docker cli …` wherever `scripts/funcad …`
-   appears below and `scripts/funcad-docker` for the GUI. Check that the
-   author agent's CLI is logged in (`codex login status` or
-   `claude auth status`); if not, ask the user to log in.
-2. **Task.** If the user names an example, use `examples/tasks/<name>.md`
-   (`folding_stool`, `cam_follower_toy`, `pulley_hoist`, `screw_jack`).
-   Otherwise write the user's description, in English and with measurable
-   functional requirements, to `tasks/<project>.md`. A project id is lowercase
-   letters, digits and underscores, and must not exist yet in
-   `.runtime_runs/projects/` (with Docker: `runs/projects/`).
-3. **Start** the run in the background — it runs for hours — with its output in
-   a log file:
-   ```bash
-   mkdir -p .runtime_runs/logs
-   nohup scripts/funcad --worker-provider codex --reasoning high --tier high \
-     create --mode free --construction --project folding_stool \
-     --task examples/tasks/folding_stool.md > .runtime_runs/logs/folding_stool.log 2>&1 &
-   ```
-   Use the agent, model, reasoning level and budget the user asked for (see the
-   [command line reference](#command-line-reference) and
-   [docs/configuration.md](docs/configuration.md)); otherwise keep these defaults.
-4. **Let the user watch.** Start the GUI in the background
-   (`nohup scripts/funcad-gui > .runtime_runs/logs/gui.log 2>&1 &`) and give
-   the user the `Run monitor: http://127.0.0.1:8765/runs#human=…` link from
-   that log. If a GUI is already running on port 8765, reuse its link.
-5. **Check progress** when asked, from
-   `.runtime_runs/projects/<project>/workflow.json` (with Docker:
-   `runs/projects/<project>/workflow.json`; fields `phase`, `revision`,
-   `stop_reason`) and each revision's `runs/rNN/result.json` (`status`,
-   per-test results), or from the end of the log. The run has ended when the
-   command has exited — after its final motion preview and summary — and the
-   last line of its log is a JSON status.
-6. **Report** when it has ended: the outcome, how many revisions, which tests
-   passed, and the Run monitor link for the motion replays. `scripts/funcad
-   resume <project>` continues a stopped run with its remaining budget.
-
-## How a run works
-
-1. **Construction.** The author agent decomposes the prompt into required
-   functions, builds the mechanism (any CAD tool; build123d is provided) and
-   drafts `task_template.py` with the [template API](benchmark_templates/AUTHORING_API.md).
-   It can build, preview, check and simulate drafts with the
-   [author tools](simulation_ready_cad_workflow/validation_pipeline/slim_harness/AUTHOR_TOOLS.md)
-   during its turn.
-2. **Preparation.** The harness imports the original STEP solids, builds
-   collision geometry and checks parts, joints and supports. It also tells the
-   author about parts that would float in the real assembly — a joint whose pin
-   does not reach its hole, a part that touches nothing — as advice that never
-   decides a result.
-3. **Review and binding.** An independent reviewer agent reviews the template
-   and binds its operations and measurements to the actual parts of this design.
-4. **Simulation.** PyChrono runs every trial; fixed expressions over measured
-   signals decide each functional check.
-5. **Feedback.** Results, failure evidence and the remaining budget go back to
-   the author, who revises the design, adjusts allowed modelling choices or
-   difficulty parameters (recorded, never silently), or finishes.
-
-Physical results always come from the program, never from an agent. When a
-revision cannot be prepared, bound or simulated because of what the agents
-delivered, the problem goes back to the author as revision feedback. A run ends
-when it passes, when its budget is used up (shortly before, the last revision
-gets a final evaluation, and the author may choose to deliver what it has), when
-an agent login or quota needs you, or when you press Stop. If a run ends
-without any playable simulation, the harness exports the poses it has
-recorded or lets the final design settle under gravity for a moment, so there
-is always a motion to watch; such motions are labelled as previews, not tests.
-
-## Tests
+### Your own model endpoint
 
 ```bash
-python scripts/run_tests.py
+funcad bench setup -a codex --api-base https://host/v1 --api-key-file key.txt
 ```
 
-Run with the CAD environment's Python. Tests that need PyChrono run when
-`SIMREADY_TEST_CHRONO_PYTHON` points to the physics interpreter and are skipped
-otherwise. Tests listed in `simulation_ready_cad_workflow/validation_pipeline/tests/known_failures.txt`
-already fail on the development branch this release comes from (mostly outdated
-assertions about the budget checkpoint format); they are reported as expected
-failures until they are fixed.
+With `--api-base` and `--api-key-file`, Codex talks to an OpenAI Responses endpoint
+(`https://host/v1`) and Claude Code to an Anthropic Messages endpoint (`https://host`). The Kimi CLI
+takes its endpoint and key from its own `config.toml`. The sandbox inspects the requests to your
+endpoint as it does for the built-in services: only inference in that interface passes, with no
+other path of the host, no tool the provider would run (web search, code execution) and no remote
+file or image.
+
+### Your own agent CLI
+
+An agent CLI the harness does not know is connected with an *agent adapter*: one Python class that
+says how the CLI runs a turn inside the sandbox.
+
+```bash
+funcad bench setup -a my-agent --adapter my_package.my_adapter:MyAdapter \
+    --adapter-path /path/to/the/directory/holding/my_package --account ~/.my-agent
+funcad bench run -a my-agent -m my-model -t 3 -o runs/try
+```
+
+The class subclasses `CliAdapter`
+([`benchmark_sandbox/agent_adapter.py`](simulation_ready_cad_workflow/validation_pipeline/benchmark_sandbox/agent_adapter.py),
+whose docstring is the reference) and provides:
+
+| Method | What it says |
+|---|---|
+| `setup(options)` | The settings of a new profile: where the CLI and its login are |
+| `command(turn)` | The argv and environment that start one turn |
+| `events(line, turn)` | The CLI's output, line by line, as turn events |
+| `prepare_home(turn)` | The login and configuration in the turn's fresh private home |
+| `capture_session`, `restore_session` | The files that let a later turn continue a session |
+| `model_api(settings)` | The model endpoint and the interface it speaks: `{"kind": ..., "base_url": "https://host/path"}`, kind `anthropic_messages`, `openai_responses` or `openai_chat` |
+| `allowed_domains(settings)` | Other hosts the agent may reach; requests to them are not inspected |
+
+Turn events are JSON objects; the harness reads four kinds: one `session` (a UUID), `message`
+(assistant text; the last is the answer, a JSON object), one `completed` naming the model and carrying the
+turn's token `usage` (`input_tokens` including cached input, `cached_input_tokens`,
+`cache_write_input_tokens`, `output_tokens` including reasoning), and `error`. Without `usage` the
+leaderboard has no tokens or cost for the run.
+[`oracle_agent.py`](simulation_ready_cad_workflow/validation_pipeline/benchmark_sandbox/oracle_agent.py)
+is a complete adapter in about a hundred lines. It calls no model: for a task it has a bundled
+example of, it delivers that design and then that binding, so
+`funcad bench run -a oracle -t 3 -o runs/oracle` drives the whole loop without a login or any cost.
+`bench doctor` runs it.
+
+Three things an adapter has to respect:
+
+- The directory it prepares (`turn.home`) is not the CLI's `$HOME`: the sandbox gives every turn its
+  own empty `$HOME` and temporary directories. Point the CLI at `turn.home` with the CLI's own
+  setting (an environment variable or an option).
+- Copy session files out of `turn.home` with `private_copy` or `private_tree`. The CLI, and any
+  command its model ran, could have left a link there to a file of the host.
+- The endpoint named by `model_api` is inspected, and the CLI must accept the sandbox's certificate
+  authority, which it finds in `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE` and
+  `CURL_CA_BUNDLE`. A host named only by `allowed_domains` is reachable and nothing more is checked;
+  `bench setup` and `bench doctor` name such hosts. Use it only for a model interface other than the
+  three above, and say so when you publish results.
+- A name the harness already uses (`kimi`, `codex`, `claude-code`, `cursor` and their aliases)
+  cannot be an adapter's name.
+
+The interface has been run end to end with the oracle, and the inspection of a declared endpoint
+with a probe program in the sandbox; no third-party model agent has been connected through it yet.
+
+### What `bench doctor` checks
+
+On Linux and WSL2, without calling any model: the two environments import; the system's Python is there and user
+namespaces work; a probe program inside
+the sandbox can reach neither the network nor files it was not given; each agent's profile is accepted;
+Codex's own sandbox starts inside ours without the login being read. With a FunCADBench checkout it
+also evaluates a design that is known to pass, and takes the model-free oracle agent through a task
+(an author turn, a reviewer turn and the evaluation). Those two take about seven minutes together;
+`--quick` skips them.
+
+### Long runs
+
+- **Several machines.** `--shard 1/4` … `--shard 4/4` split the task list; `-t 1-10,25` selects tasks.
+- **When a login or quota fails,** dispatching pauses and tasks already running finish their turn.
+  Fix it and run the same command again.
+- **One attempt per task.** To run a task again from the start, use a new output directory.
+- **Inside a Slurm job.** Setup run inside a job writes profiles that are valid in that job only.
+  Claude Code with a Claude login and Codex are for an ordinary machine outside Slurm; setup says so
+  when it refuses them.
+
+### How a run works
+
+1. **Construction.** The author agent decomposes the task into required functions, builds the
+   mechanism (any CAD tool; build123d is provided) and, for a task of your own, drafts its test
+   template with the [template API](benchmark_templates/AUTHORING_API.md). It can build, preview,
+   check and simulate drafts with the
+   [author tools](simulation_ready_cad_workflow/validation_pipeline/slim_harness/AUTHOR_TOOLS.md).
+2. **Preparation.** The harness imports the original STEP solids, builds collision geometry and
+   checks parts, joints and supports.
+3. **Review and binding.** A reviewer agent, in a session of its own, binds the template's
+   operations and measurements to the actual parts of this design.
+4. **Simulation.** PyChrono runs every trial; fixed expressions over measured signals decide each
+   functional check, and the simulated motion is audited for interference.
+5. **Feedback.** Results, failure evidence and the remaining budget go back to the author, who
+   revises the design, adjusts allowed parameters (recorded, never silently), or finishes.
+
+A run ends when it passes, when its budget is used up, when an agent login or quota needs you, or
+when you stop it. Login, quota and connection failures are never returned to the author as design
+defects.
+
+### Budgets
+
+| Tier (`--tier`) | Total active time | Per simulation | Tests per design | Parts |
+|---|---|---|---|---|
+| `light` | 1 h | 1 min | 2 | 10 |
+| `medium` | 2 h | 3 min | 2 | 15 |
+| `high` (default) | 3 h | 5 min | 5 | 20 |
+
+`--budget-hours` and `--simulation-timeout` choose other limits. Active time counts the work of
+agents, CAD, physics and audits, not waiting for a provider. Benchmark runs always use 3 h and 5 min.
+
+### The sandbox
+
+On Linux and WSL2 an agent turn sees the files of its own run and reaches its model service and nothing else, through
+a proxy that inspects every request. Programs the agent wrote (CAD builds, simulations) run with no
+network. Setup must configure the sandbox before an agent run can start on these platforms. [docs/security.md](docs/security.md) says what is enforced and what is not.
+
+### More
+
+- [docs/configuration.md](docs/configuration.md): every setup option, models, the reviewer, the
+  dashboard, the layout of a project's files.
+- `"$HOME/.funcad/envs/cad/bin/python" scripts/run_tests.py` runs the unit tests; its last line,
+  `RESULT:`, says whether anything failed unexpectedly. The tests that need PyChrono run when
+  `SIMREADY_TEST_CHRONO_PYTHON` points to `$HOME/.funcad/envs/chrono/bin/python` and are skipped
+  otherwise.
 
 ## Citation
+
+FunCADBench and FunCAD-Harness come from the paper *Can It Actually Work? Synthesizing Functional CAD
+Mechanisms*. If you use either, please cite it:
 
 ```bibtex
 @article{zhang2026funcad,
@@ -288,5 +349,5 @@ failures until they are fixed.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The bundled three.js build in the dashboard keeps
-its own MIT notice (`dashboard/static/viewer3d.LICENSE.txt`).
+MIT, see [LICENSE](LICENSE). The bundled three.js build in the dashboard keeps its own MIT notice
+(`dashboard/static/viewer3d.LICENSE.txt`).

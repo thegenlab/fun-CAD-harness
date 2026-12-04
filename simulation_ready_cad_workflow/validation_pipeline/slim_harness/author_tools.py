@@ -27,11 +27,12 @@ from .audit import audit_motion, audit_saved_motion
 from .evidence import render_views
 from .trace_storage import open_trace, release_trace_cache
 from .measurement_registry import load_registered_measurements, validate_trace_measurements
+from . import host_mode
 from .workflow import CHRONO_PYTHON
 from .construction import construction_requested
 from .construction_budget import BudgetExhausted, ProjectBudget, LEDGER_NAME
 from .construction_limits import (ConstructionLimitError, REVISION_STRATEGIES,
-                                 scene_preflight, run_simulation_bounded, simulation_activity, simulation_time_steps)
+                                 scene_preflight, run_simulation_bounded)
 
 
 def project_for_scene(scene: Path, workspace: Path, project=None):
@@ -75,6 +76,8 @@ def _build(source, destination, attempt, workspace, *, timeout_seconds=300, proj
     shutil.copy2(source,attempt/source.name)
     result_file = attempt / "build-result.json"
     from .execution import run_compute
+    if not cad_python and host_mode.native_windows():
+        cad_python = os.environ.get("SIMREADY_CAD_PYTHON")
     result = run_compute([str(cad_python or sys.executable), "-X", "utf8", "-m",
         "simulation_ready_cad_workflow.validation_pipeline.slim_harness.asset",
         str(source), str(destination), str(result_file)], cwd=workspace,
@@ -93,6 +96,11 @@ def run_tool(command, source, *, workspace, project=None, output=None, test_id=N
     if visual_policy == WORKER_NO_VISUALS and command == 'preview':
         deny('preview', visual_policy_log)
     source, workspace = Path(source).resolve(), Path(workspace).resolve()
+    if host_mode.native_windows():
+        from .modes import check_run_host
+        selected = project or os.environ.get("SIMREADY_CONSTRUCTION_PROJECT")
+        project_path = workspace / ".runtime_runs/projects" / selected if selected else None
+        check_run_host(workspace, project=project_path, paths=(source, output))
     root = workspace / ".runtime_runs" / "author_tools"
     root.mkdir(parents=True, exist_ok=True)
     attempt = Path(tempfile.mkdtemp(prefix=f"{command}-", dir=root))
@@ -230,11 +238,8 @@ def run_tool(command, source, *, workspace, project=None, output=None, test_id=N
         if command=="probe":
             from .cost_probe import measure_cost
             from .physics_invocation import _rss_limit
-            remaining=construction_budget.check_available()["work_remaining_seconds"]
-            with simulation_activity(selected_project):
-                result["cost_probe"]=measure_cost(prepared,tests[0],attempt/"cost-probe",python=chrono_python,workspace=workspace,
-                    remaining_seconds=remaining,simulation_timeout=simulation_time_steps(limits["simulation_timeout_seconds"])[-1],
-                    max_rss_bytes=_rss_limit(selected_project,None))
+            result["cost_probe"]=measure_cost(prepared,tests[0],attempt/"cost-probe",python=chrono_python,workspace=workspace,
+                remaining_seconds=construction_budget.check_available()["work_remaining_seconds"],simulation_timeout=limits["simulation_timeout_seconds"],max_rss_bytes=_rss_limit(selected_project,None))
             result.update(status="COST_PROBE_COMPLETE",required_action=result["cost_probe"]["required_action"])
             return result
         from .test_coverage import development_pending,record_visit,unvisited
@@ -250,7 +255,7 @@ def run_tool(command, source, *, workspace, project=None, output=None, test_id=N
                 command_line = [str(chrono_python), "-X", "utf8", "-m",
                     "simulation_ready_cad_workflow.validation_pipeline.slim_harness.runtime", str(request)]
                 available = construction_budget.check_available()["work_remaining_seconds"]
-                execution = run_simulation_bounded(command_line, cwd=workspace, scene=prepared,
+                execution = run_simulation_bounded(command_line, workspace=workspace, scene=prepared,
                     geometry=geometry, test=test, policy=limits, remaining_seconds=available,
                     report_path=folder / "construction-cost.json", history_dir=selected_project / "construction-simulations")
                 if selected_project:record_visit(selected_project,active_definition,"completed" if execution.returncode==0 else "HARNESS_ERROR",folder,True)

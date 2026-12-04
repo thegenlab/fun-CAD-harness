@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import shutil
 import threading
 import time
 import unittest
@@ -116,7 +117,10 @@ class TestCheckpointWorkflowRoundTrip(CrossCuttingWorkflowBase):
             wf = SlimWorkflow(self.workspace, self.project, tier=tier,
                               budget_tracker=restored)
             self.assertIs(wf.budget_tracker, restored)
-            self.assertFalse(wf.budget_tracker.is_paused)
+            self.assertTrue(wf.budget_tracker.is_paused)
+            with wf.budget.active("geometry"):
+                self.assertFalse(wf.budget_tracker.is_paused)
+            self.assertTrue(wf.budget_tracker.is_paused)
 
     def test_checkpoint_survives_tier_escalation(self):
         """A checkpoint from light tier can inform budget remaining after escalation."""
@@ -164,12 +168,14 @@ class TestMultiStepBudgetExhaustion(CrossCuttingWorkflowBase):
 
         wf = SlimWorkflow(self.workspace, self.project, tier=tier,
                           budget_tracker=tracker)
-        r1 = wf.run_revision()
+        with wf.budget.active("revision"):
+            wf.run_revision()
 
         active_after_r1 = tracker.elapsed_active
         self.assertGreater(active_after_r1, 0)
 
-        r2 = wf.run_revision()
+        with wf.budget.active("revision"):
+            wf.run_revision()
         active_after_r2 = tracker.elapsed_active
         self.assertGreater(active_after_r2, active_after_r1)
 
@@ -310,6 +316,7 @@ class TestBudgetStatusExhaustive(unittest.TestCase):
             BudgetStatus.NEEDS_REVISION,
             BudgetStatus.HARNESS_ERROR,
             BudgetStatus.SIMULATION_TIMEOUT,
+            BudgetStatus.RESOURCE_POLICY_REQUIRED,
             BudgetStatus.INCOMPLETE_EVIDENCE,
             BudgetStatus.EVIDENCE_REQUIRED,
         })
@@ -395,10 +402,11 @@ class TestTierEnforcementCombinations(CrossCuttingWorkflowBase):
 
     def test_workflow_tier_clamps_combined(self):
         """SlimWorkflow respects tier timeout even when physics_timeout is larger."""
-        self._write_scene(num_bodies=2, num_tests=1)
         for name in TIERS:
             tier = get_tier(name)
-            wf = SlimWorkflow(self.workspace, self.project, tier=name,
+            project = self.project.with_name("tier_" + name)
+            shutil.copytree(self.project, project)
+            wf = SlimWorkflow(self.workspace, project, tier=name,
                               physics_timeout_seconds=99999)
             self.assertEqual(wf.physics_timeout_seconds,
                              tier.simulation_timeout_seconds)
@@ -458,7 +466,7 @@ class TestSnapshotSchemaConsistency(unittest.TestCase):
     """Snapshot schema is consistent across all tracker states."""
 
     REQUIRED_KEYS = {
-        "schema_version", "tier", "active_seconds", "wall_seconds",
+        "schema_version", "tier", "tier_config", "active_seconds", "wall_seconds",
         "paused", "pause_count", "total_pause_seconds",
         "budget_limit_seconds", "remaining_active_seconds",
         "started_at", "checkpoint_at",

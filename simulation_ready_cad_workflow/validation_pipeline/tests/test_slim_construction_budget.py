@@ -44,41 +44,13 @@ class ConstructionBudgetTests(unittest.TestCase):
     def advance(self, seconds):
         self.now += seconds
 
-    def test_simulation_does_not_mask_an_author_who_keeps_working(self):
-        with self.budget.activity("agent", heartbeat=False):
-            self.advance(10)
-            with ProjectBudget(self.project, lease_seconds=10000).activity("simulation", heartbeat=False):
-                self.advance(20)
-            self.advance(5)
-        snapshot = self.budget.snapshot()
-        self.assertEqual(snapshot["active_seconds"], 35)
-        self.assertEqual(snapshot["excluded_seconds"], 0)
-
-    def test_simulation_overrides_harness_side_waiting(self):
-        with self.budget.activity("workflow", heartbeat=False):
-            self.advance(10)
-            with ProjectBudget(self.project, lease_seconds=10000).activity("simulation", heartbeat=False):
-                self.advance(20)
-            self.advance(5)
-        snapshot = self.budget.snapshot()
-        self.assertEqual((15, 20), (snapshot["active_seconds"], snapshot["excluded_by_reason"]["simulation"]))
-
-    def test_simulation_wait_overrides_a_blocked_agent_turn(self):
-        with self.budget.activity("agent", heartbeat=False):
-            self.advance(10)
-            with ProjectBudget(self.project, lease_seconds=10000).activity("simulation_wait", heartbeat=False):
-                self.advance(20)
-            self.advance(5)
-        snapshot = self.budget.snapshot()
-        self.assertEqual((15, 20), (snapshot["active_seconds"], snapshot["excluded_by_reason"]["simulation_wait"]))
-
     def test_nested_and_overlapping_process_handles_are_a_union_and_idle_is_free(self):
         self.advance(100)
         self.assertEqual(self.budget.snapshot()["active_seconds"], 0)
         other = ProjectBudget(self.project, lease_seconds=10000)
         with self.budget.activity("agent", heartbeat=False):
             self.advance(10)
-            with other.activity("probe", heartbeat=False):
+            with other.activity("simulation", heartbeat=False):
                 self.advance(20)
             self.advance(5)
         self.advance(200)

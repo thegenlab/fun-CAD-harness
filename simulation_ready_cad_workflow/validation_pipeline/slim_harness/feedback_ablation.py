@@ -1,15 +1,44 @@
-"""Feedback degradation for ablation experiments."""
+"""What an evaluation result becomes before the author reads it as feedback."""
 from __future__ import annotations
+
+import re
+
+SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def without_digests(value):
+    """Copy ``value`` without its SHA-256 digests.
+
+    A result binds every file it rests on to a digest so that it can be checked
+    later. The author revises a mechanism and cannot use them; in a real result
+    they are most of the text. An entry whose value is a digest is left out, and
+    so is a table or list that held nothing else.
+    """
+    if isinstance(value, dict):
+        items = value.items()
+    elif isinstance(value, list):
+        items = enumerate(value)
+    else:
+        return value
+    kept = []
+    for key, item in items:
+        if isinstance(item, str) and SHA256.fullmatch(item):
+            continue
+        copy = without_digests(item)
+        if copy in ({}, []) and item not in ({}, []):
+            continue
+        kept.append((key, copy))
+    return dict(kept) if isinstance(value, dict) else [copy for _, copy in kept]
 
 
 def transform_feedback(result: dict, mode: str | None) -> dict:
-    """Return a degraded copy of the revision result for the given feedback mode.
+    """Return the feedback the author gets from a revision result.
 
-    ``full`` (or ``None``) passes the result through unchanged.
+    ``full`` (or ``None``) is the result without its digests.
     ``binary`` keeps only the top-level status, per-test pass/fail, and budget timing.
     """
     if mode is None or mode == "full":
-        return result
+        return without_digests(result)
     if mode == "binary":
         transformed: dict = {"status": result.get("status")}
         tests = result.get("tests") or result.get("completed_tests") or []

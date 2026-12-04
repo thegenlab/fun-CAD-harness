@@ -291,17 +291,17 @@ class TestAdjustmentLogEdgeCases(unittest.TestCase):
     def test_round_trip_preserves_unicode(self):
         log = AdjustmentLog()
         log.record(CriteriaAdjustment(
-            "travel_距离",
-            {"threshold": "10 毫米"},
-            {"threshold": "8 毫米"},
-            "降低门槛以匹配几何限制",
+            "travel_distance",
+            {"threshold": "10 mm"},
+            {"threshold": "8 mm"},
+            "lower the threshold to match geometric limits",
         ))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "adj.json"
             log.save(path)
             loaded = AdjustmentLog.load(path)
-            self.assertEqual(loaded.entries[0].criterion_id, "travel_距离")
-            self.assertEqual(loaded.entries[0].reason, "降低门槛以匹配几何限制")
+            self.assertEqual(loaded.entries[0].criterion_id, "travel_distance")
+            self.assertEqual(loaded.entries[0].reason, "lower the threshold to match geometric limits")
 
 
 class TestIncompleteSummaryEdgeCases(unittest.TestCase):

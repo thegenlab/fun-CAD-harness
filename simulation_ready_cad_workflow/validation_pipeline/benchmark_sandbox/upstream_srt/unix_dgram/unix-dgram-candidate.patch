@@ -1,0 +1,55 @@
+--- a/vendor/seccomp-src/seccomp-unix-block.c
++++ b/vendor/seccomp-src/seccomp-unix-block.c
+@@ -1,10 +1,10 @@
+ /*
+- * Seccomp BPF filter generator to block Unix domain socket creation
++ * Candidate seccomp filter: permit Unix datagrams, deny other Unix socket types
+  *
+  * This program generates a seccomp-bpf filter that blocks the socket() syscall
+- * when called with AF_UNIX as the domain argument. This prevents creation of
+- * Unix domain sockets while allowing all other socket types (AF_INET, AF_INET6, etc.)
+- * and all other syscalls.
++ * for AF_UNIX except when the low socket-type bits select SOCK_DGRAM.
++ * This is an unaccepted compatibility candidate; private IPC isolation must be
++ * independently verified. Existing io_uring denial and wrapper isolation remain.
+  *
+  * The filter is exported in a format compatible with bubblewrap's --seccomp flag.
+  *
+@@ -89,19 +89,24 @@
+         }
+     }
+ 
+-    /* Add rule to block socket(AF_UNIX, ...) */
+-    /* socket() syscall signature: int socket(int domain, int type, int protocol) */
+-    /* arg0 = domain (AF_UNIX = 1) */
+-    /* Use SCMP_CMP_MASKED_EQ with a 32-bit mask: the domain argument is a 32-bit
+-     * int, so the kernel ignores the upper 32 bits of the register. A plain
+-     * SCMP_CMP_EQ would compare all 64 bits and miss calls where the upper bits
+-     * are set. */
+-    rc = seccomp_rule_add(ctx, SCMP_ACT_ERRNO(EPERM), SCMP_SYS(socket), 1,
+-                          SCMP_A0(SCMP_CMP_MASKED_EQ, 0xffffffff, AF_UNIX));
+-    if (rc < 0) {
+-        fprintf(stderr, "Error: Failed to add seccomp rule: %s\n", strerror(-rc));
+-        seccomp_release(ctx);
+-        return 1;
++    /* Candidate: allow only AF_UNIX datagram creation for real interface ioctls.
++     * Every other Unix socket type remains denied, including STREAM and
++     * SEQPACKET. Linux masks socket type flags with SOCK_TYPE_MASK (0xf).
++     * Enumerating the other low-bit values expresses masked inequality with
++     * libseccomp's MASKED_EQ comparator without weakening the domain check.
++     * Namespace, pathname and peer IPC acceptance remain separate requirements.
++     */
++    const unsigned socket_type_mask = 0xf;
++    for (unsigned type = 0; type <= socket_type_mask; ++type) {
++        if (type == SOCK_DGRAM) continue;
++        rc = seccomp_rule_add(ctx, SCMP_ACT_ERRNO(EPERM), SCMP_SYS(socket), 2,
++                              SCMP_A0(SCMP_CMP_MASKED_EQ, 0xffffffff, AF_UNIX),
++                              SCMP_A1(SCMP_CMP_MASKED_EQ, socket_type_mask, type));
++        if (rc < 0) {
++            fprintf(stderr, "Error: Failed to add seccomp rule: %s\n", strerror(-rc));
++            seccomp_release(ctx);
++            return 1;
++        }
+     }
+ 
+     /* Block io_uring entirely. IORING_OP_SOCKET (Linux 5.19+) creates sockets

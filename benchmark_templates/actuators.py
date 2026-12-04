@@ -1,4 +1,4 @@
-"""把统一操作意图映射到真实手动输入；不新增机械关节或输出驱动。"""
+"""Map the unified operation intent to real manual inputs; do not add mechanical joints or output drives."""
 
 import math
 from .native import Actuator
@@ -8,12 +8,12 @@ from simulation_ready_cad_workflow.validation_pipeline.mechanism.pychrono_core i
 
 
 class PointForceTorquePort(Actuator):
-    """在实际手柄点施力，向模板提供角坐标/力矩接口。
+    """Apply force at the actual handle point and provide the angular coordinate/torque interface to the template.
 
-    point_local是移动体COM局部材料点；axis_point_reference是参考体COM局部轴心。
-    axis位于参考体系；direction_mode=tangent自动取当前切线，world/reference则用
-    给定force_direction。每步用真实力臂换算，不能用固定设计半径代替当前位置。
-    这是外部人力，不自动向参考体施加反力。max_force_n是正常手力上限；奇异力臂报错。
+    point_local is the material point in the moving body COM frame; axis_point_reference is the axis center in the reference body COM frame.
+    axis is expressed in the reference frame; direction_mode=tangent automatically takes the current tangent, while world/reference uses
+    the given force_direction. Each step converts with the real lever arm; a fixed design radius cannot replace the current position.
+    This is an external human force and does not automatically apply a reaction force to the reference body. max_force_n is the upper limit of normal hand force; a singular lever arm raises an error.
     """
 
     def __init__(
@@ -32,9 +32,9 @@ class PointForceTorquePort(Actuator):
             obj, "body_torque", reference=reference, axis=tuple(axis), react_on_reference=False
         )
         if direction_mode not in ("tangent", "world", "reference"):
-            raise ValueError("未知手力方向模式")
+            raise ValueError("unknown hand-force direction mode")
         if not math.isfinite(max_force_n) or max_force_n <= 0:
-            raise ValueError("手力上限必须正且有限")
+            raise ValueError("hand-force upper limit must be positive and finite")
         self.material_point = tuple(point_local)
         self.axis_point = tuple(axis_point_reference)
         self.direction_mode = direction_mode
@@ -55,21 +55,21 @@ class PointForceTorquePort(Actuator):
             direction = axis.Cross(r)
         else:
             if self.force_direction is None:
-                raise ValueError("固定方向模式缺少force_direction")
+                raise ValueError("fixed-direction mode lacks force_direction")
             direction = c.ChVector3d(*self.force_direction)
             if self.direction_mode == "reference":
                 direction = self.reference.GetRot().Rotate(direction)
         if direction.Length() <= 1e-12:
-            raise ValueError("正常输入点或方向没有可用旋转力臂")
+            raise ValueError("normal input point or direction has no usable rotational lever arm")
         direction = direction / direction.Length()
         lever = r.Cross(direction).Dot(axis)
         if abs(lever) <= 1e-12:
-            raise ValueError("手力方向与当前轴线产生零力矩，不能完成此输入映射")
+            raise ValueError("hand-force direction produces zero torque about the current axis; this input mapping cannot be completed")
         return point, direction, lever
 
     def add_input(self, effort):
         if not math.isfinite(effort):
-            raise ValueError("人工力矩非有限")
+            raise ValueError("manual torque is not finite")
         point, direction, lever = self._geometry()
         force = max(-self.max_force_n, min(self.max_force_n, effort / lever))
         if self._force_accumulator is None:

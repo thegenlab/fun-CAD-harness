@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+
+from ..slim_harness import host_mode
+
 
 MAX_WINDOWS_ENVIRONMENT_UTF16_UNITS = 32_767
 
@@ -25,3 +29,12 @@ def update_environment_case_insensitively(
         if existing_name.casefold() in replaced_names:
             del environment[existing_name]
     environment.update(updates)
+
+
+def utf8_child_environment(environment):
+    """Keep Python children reading prompts and writing redirected logs in UTF-8."""
+    if not host_mode.native_windows():
+        return environment
+    env = dict(os.environ if environment is None else environment)
+    update_environment_case_insensitively(env, {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    return env

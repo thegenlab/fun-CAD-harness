@@ -94,7 +94,7 @@ class TaskChangeReviewTests(unittest.TestCase):
                 self.assertEqual(60.,result['hard_after_soft_seconds'])
                 self.assertGreater(reviewer.calls[0][1],expected-1.)
                 self.assertLessEqual(reviewer.calls[0][1],expected)
-                self.assertIn(f'最多审核 {expected/60:g} min',reviewer.calls[0][0])
+                self.assertIn(f'Review at most {expected/60:g} min',reviewer.calls[0][0])
                 self.assertEqual(0,result['reminder_count'])
 
     def test_soft_stop_and_reminder_finish_in_same_independent_session_for_each_tier(self):

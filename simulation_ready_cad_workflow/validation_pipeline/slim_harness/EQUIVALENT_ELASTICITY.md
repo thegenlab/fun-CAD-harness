@@ -7,7 +7,7 @@ functional tests still run in the native solver. Existing code checks validate
 source bindings, parameters and declared model limits. Model review is limited
 to simulation-task changes; it does not re-review the mechanism or equivalent model.
 
-The result is labeled "等效弹性模型下的功能验证". It does not establish actual
+The result is labeled "Functional verification under the equivalent elastic model". It does not establish actual
 deformed spring surfaces, winding/self-contact clearance, stress, fatigue, or
 manufactured preload. The original assembled geometry is audited in full.
 During motion, only declared elastic reference bodies and explicit finite

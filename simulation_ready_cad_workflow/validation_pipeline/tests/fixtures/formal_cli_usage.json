@@ -1,0 +1,17 @@
+{
+  "source": "Selected non-content fields from the retained CPU r09 Cursor author t004 and Codex reviewer t007 native events; no account/session-store contents.",
+  "cursor": {
+    "receipt": {"schema_version": 1, "client": "cursor", "status": "completed", "client_completed": true, "session_id": "ccfdae8e-93ce-4d0d-876b-897c88a1ecdb"},
+    "events": [
+      {"type": "system", "subtype": "init", "session_id": "ccfdae8e-93ce-4d0d-876b-897c88a1ecdb"},
+      {"type": "result", "subtype": "success", "session_id": "ccfdae8e-93ce-4d0d-876b-897c88a1ecdb", "usage": {"inputTokens": 143161, "outputTokens": 2769, "cacheReadTokens": 555008, "cacheWriteTokens": 0}}
+    ]
+  },
+  "codex": {
+    "receipt": {"schema_version": 1, "client": "codex", "status": "completed", "client_completed": true, "session_id": "01a0f6ea-52ed-70b1-bba2-163dee8828ba"},
+    "events": [
+      {"type": "thread.started", "thread_id": "01a0f6ea-52ed-70b1-bba2-163dee8828ba"},
+      {"type": "turn.completed", "usage": {"input_tokens": 216404, "cached_input_tokens": 181376, "cache_write_input_tokens": 0, "output_tokens": 2692, "reasoning_output_tokens": 67}}
+    ]
+  }
+}

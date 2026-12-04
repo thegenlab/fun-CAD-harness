@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from ..cold_start.worker import CodexCliWorker
 from ..runtime.bounded_subprocess import BoundedSubprocessError
-from ..slim_harness import cli, execution, execution_profile, modes, run_hooks
+from ..slim_harness import cli, execution, execution_profile, host_mode, modes, run_hooks
 from ..slim_harness.sandbox_binding import bind_worker
 
 FIND_SPEC = 'simulation_ready_cad_workflow.validation_pipeline.slim_harness.execution.find_spec'
@@ -22,13 +22,14 @@ FORMAL_INSTALLED = find_spec(
 
 class ExecutionSeamTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(host_mode, "native_windows", return_value=False))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         self.project = cli.create_project(self.root, 'machine', 'A slider must move.')
 
     @unittest.skipUnless(FORMAL_INSTALLED, 'This distribution has no formal sandbox')
-    def test_installed_sandbox_is_always_selected(self):
+    def test_installed_sandbox_is_always_selected_on_linux(self):
         self.assertTrue(execution.formal_sandbox_required())
         self.assertEqual(execution.mode(), 'formal')
         with patch('simulation_ready_cad_workflow.validation_pipeline.benchmark_sandbox.formal_compute.run_compute',
@@ -83,11 +84,14 @@ class ExecutionSeamTests(unittest.TestCase):
                           author_visual_policy='worker_no_visuals_v1')
         self.assertFalse((self.root / '.runtime_runs/projects/ablation').exists())
 
-    def test_free_creation_is_the_only_mode(self):
+    def test_benchmark_modes_require_the_benchmark_data(self):
         self.assertEqual(modes.available_modes(self.root), ('free',))
-        with self.assertRaises(ValueError):
-            modes.configure('benchmark')
-        self.assertEqual(modes.configure('free'), {'mode': 'free'})
+        with self.assertRaisesRegex(ValueError, 'not included in this distribution'):
+            modes.configure(self.root, 'benchmark', 'BM25')
+        self.assertEqual(modes.configure(self.root, 'free'), {'mode': 'free'})
+        for name in ('families', 'prompts'):
+            (self.root / 'benchmark_templates' / name).mkdir(parents=True)
+        self.assertEqual(modes.available_modes(self.root), modes.MODES)
 
 
 if __name__ == '__main__':

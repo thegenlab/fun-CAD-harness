@@ -66,7 +66,7 @@ class FirstPassCoverageTests(unittest.TestCase):
             write_json_atomic(path,result);return result
         def render(_geometry,path,*args,**kwargs):
             path.parent.mkdir(parents=True,exist_ok=True);path.write_text('synthetic preview');return path
-        with patch(PREFIX+'prepare_geometry',side_effect=AssertionError('No CAD in scheduling test')),patch(PREFIX+'run_bounded_subprocess',side_effect=runner),              patch(PREFIX+'audit_motion',side_effect=audit),patch(PREFIX+'audit_saved_motion',side_effect=audit),patch(PREFIX+'render_views',side_effect=render),              patch('simulation_ready_cad_workflow.validation_pipeline.slim_harness.trial_cache.reuse_trial',return_value=None):
+        with patch(PREFIX+'prepare_geometry',side_effect=AssertionError('No CAD in scheduling test')),patch('simulation_ready_cad_workflow.validation_pipeline.slim_harness.execution.run_compute',side_effect=runner),              patch(PREFIX+'audit_motion',side_effect=audit),patch(PREFIX+'audit_saved_motion',side_effect=audit),patch(PREFIX+'render_views',side_effect=render),              patch('simulation_ready_cad_workflow.validation_pipeline.slim_harness.trial_cache.reuse_trial',return_value=None):
             result=workflow.run_revision()
         return result,order,workflow
 

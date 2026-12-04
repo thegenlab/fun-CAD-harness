@@ -1,250 +1,243 @@
-# FunCAD-Harness
+<p align="center"><img src="assets/readme/logo.svg" width="84" alt="FunCAD"></p>
+
+<h1 align="center">FunCAD-Harness</h1>
+
+<p align="center"><b>让编码智能体设计 CAD 机构，用物理仿真检验机构能否真正工作。</b></p>
+
+<p align="center">
+  <a href="https://thegenlab.ai/funcad/"><img src="assets/readme/project.svg" height="30" alt="项目主页"></a>
+  <a href="https://arxiv.org/abs/2610.26861"><img src="assets/readme/paper.svg" height="30" alt="论文"></a>
+  <a href="https://thegenlab.ai/funcad/demo/"><img src="assets/readme/demo.svg" height="30" alt="演示"></a>
+  <a href="https://github.com/thegenlab/funcadbench"><img src="assets/readme/benchmark.svg" height="30" alt="FunCADBench"></a>
+  <a href="https://github.com/thegenlab/fun-CAD-harness"><img src="assets/readme/harness.svg" height="30" alt="FunCAD-Harness"></a>
+  <a href="https://github.com/thegenlab/funcadbench-leaderboard"><img src="assets/readme/leaderboard.svg" height="30" alt="排行榜"></a>
+</p>
 
 [English](README.md)
 
-**编码智能体设计功能性 CAD 机构，物理测试框架（harness）告诉它们这些机构是否真的能用。**
+## 项目简介
 
-FunCAD-Harness 是论文 *Can It Actually Work? Synthesizing Functional CAD
-Mechanisms* 的配套测试框架。编码智能体（Codex CLI、Claude Code 等）根据自然语言任务，
-以 CAD 源码和 STEP 几何的形式构建机构。框架把原始几何转换为 PyChrono 仿真，由独立的审查智能体把任务的功能测试绑定到这一具体设计上，
-测得的结果再反馈给智能体用于下一版修改——直到机构通过测试或预算耗尽。
-
-[项目主页](https://thegenlab.ai/funcad/) · 论文（arXiv 链接即将发布） ·
-[引用](#引用)
+FunCAD-Harness 让编码智能体（Codex CLI、Claude Code、Kimi CLI 或你自己的智能体）根据文字任务编写 CAD 源码并生成 STEP 几何。Harness 将几何转换为 PyChrono 仿真，审核智能体将任务的功能测试绑定到这个设计。测量结果反馈给设计智能体，供下一轮修订，直到机构通过或预算用尽。是否通过由程序依据仿真结果判定。
 
 ```
-task prompt ─▶ author agent ─▶ CAD source + STEP ─▶ harness prepares geometry
-                    ▲                                        │
-                    │                                        ▼
-         feedback & evidence ◀── PyChrono tests ◀── reviewer binds tests
+任务 ─▶ 设计智能体 ─▶ CAD 源码 + STEP ─▶ Harness 准备几何
+             ▲                                │
+             │                                ▼
+         反馈与证据 ◀── PyChrono 测试 ◀── 审核智能体绑定测试
 ```
 
-本仓库包含：
+- **自由设计**：描述一个机构需要实现的功能，让智能体从头设计。
+- **运行基准**：在 [FunCADBench](https://github.com/thegenlab/funcadbench) 的 Harness 赛道上，按统一条件测试模型完成 46 项机构设计任务的表现。
 
-- 测试框架本体：运行循环、预算、几何准备、接触与关节建模、物理运行时与证据
-  （`simulation_ready_cad_workflow/validation_pipeline`）；
-- 智能体编写测试时使用的通用任务模板库（`benchmark_templates/*.py`）；
-- 用于启动运行并实时观看的 Web GUI（智能体轨迹、CAD 历史、3D 查看器、仿真回放）；
-- 针对 **Codex CLI** 和 **Claude Code** 的智能体集成，以及实验性的
-  Cursor CLI 和 Kimi CLI 支持。
-
-FunCADBench 基准（46 个机构族、任务模板和结果）不包含在本次发布中；
-描述新机构的*自由创作*模式则完整支持。
+在 Linux 和 WSL2 上，智能体及其编写的程序都在安装程序配置的沙箱中运行。智能体只能看到本次运行的文件，网络只能访问它的模型服务。
 
 ## 快速开始
 
-运行实验有三种方式。三种方式运行的是同一条框架命令行，因此可以混用——
-例如从编码智能体启动运行，再在 GUI 中观看。
-
-| 方式 | 做法 | 适用场景 |
-|---|---|---|
-| **1. 让你的编码智能体来做** | 在本仓库中打开 Claude Code 或 Codex，说 *"Read README.md and run a folding stool."* | 最快上手：智能体自行安装、启动运行并汇报结果 |
-| **2. GUI** | `scripts/funcad-gui`（或 Docker），然后进入 **New task** 页面 | 实时观看运行、并行运行与队列、停止/恢复 |
-| **3. 命令行** | `scripts/funcad create --mode free --project … --task …` 并带参数 | 脚本和批量实验 |
-
-### 1. 让你的编码智能体来做
-
-克隆仓库，在其中打开你的编码智能体（Claude Code、Codex CLI 等），然后提出要求，例如：
-
-> Read README.md and run a folding stool.
-
-（或者「看看 README.md，跑一个折叠凳」）。智能体会按照
-[通过编码智能体运行实验](#通过编码智能体运行实验)执行：
-必要时安装环境，用命令行启动运行，启动 GUI 供你观看，并告诉你运行如何结束。
-你的编码智能体只负责操作框架；机构本身由框架启动的作者智能体和审查智能体设计
-（默认使用 Codex CLI），因此它们的 CLI 必须已登录。
-
-### 安装
-
-你需要一个编码智能体的账号：[Codex CLI](https://github.com/openai/codex)
-（ChatGPT 登录或 `OPENAI_API_KEY`）或 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-（Claude 登录或 `ANTHROPIC_API_KEY`）。然后从两种安装方式中选**一种**。
-两者最终得到同一个 GUI。
-
-#### 方式 A — Docker（推荐）
-
-Docker 把所有内容放进一个镜像，同时隔离智能体编写并运行的程序。在 Linux 或 macOS 上：
+准备一台 x86-64 Linux 主机、约 12 GB 磁盘空间，并先安装和登录一个智能体 CLI：[Kimi CLI](https://www.kimi.com/code)、[Codex CLI](https://github.com/openai/codex) 或 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)。
 
 ```bash
 git clone https://github.com/thegenlab/fun-CAD-harness.git
-cd fun-CAD-harness
-scripts/funcad-docker codex-login      # once; or: scripts/funcad-docker claude-login
-scripts/funcad-docker                  # builds the image and starts the GUI
+cd funcad-harness
+
+# 用 Python 3.10 或更新版本安装环境、沙箱和智能体配置
+python3 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup setup -a codex
+export PATH="$HOME/.funcad/bin:$PATH"
+
+funcad bench doctor            # 检查安装，无需调用模型
 ```
 
-打开日志中打印的 `http://127.0.0.1:8765/launch#human=…` 链接。
-运行结果保存在 `./runs`。登录信息存放在 `~/.codex` / `~/.claude`，
-并与宿主机上的智能体 CLI 共享，因此宿主机上已有的登录同样可用
-（macOS 上的 Claude Code 除外，它把登录信息保存在钥匙串中：请使用
-`claude-login` 或 `ANTHROPIC_API_KEY`）。若改用 API 密钥，请在启动前导出
-`OPENAI_API_KEY` / `ANTHROPIC_API_KEY`。首次构建会下载约 10 GB
-（主要是 PyChrono 及其数值计算库）。在 Apple Silicon Mac 上，x86-64 镜像通过
-Docker Desktop 的模拟运行，速度较慢但可以使用。
+安装内容写入 `~/.funcad`，系统文件不变。每个智能体分别运行一次安装命令，`-a` 可选 `kimi`、`codex` 或 `claude-code`。
 
-在 Windows（Docker Desktop、PowerShell）上：执行 `mkdir runs`，设置
-`$env:HOME = $env:USERPROFILE`，然后执行 `docker compose up --build`。
+### 设计自己的机构
 
-#### 方式 B — conda
-
-Linux x86-64（已测试）或 Windows x86-64；macOS 请使用 Docker。需要
-[Miniforge](https://conda-forge.org/download/)、conda 或 micromamba，
-并且智能体 CLI 在 `PATH` 中（`npm install -g @openai/codex` 和/或
-`npm install -g @anthropic-ai/claude-code`）。在 Linux 上，Claude Code 在自己的沙箱中运行
-作者智能体的 shell 命令，这需要 `bubblewrap` 和 `socat`
-（`sudo apt install bubblewrap socat`）。
+在文本文件中写明机构要做什么以及可测量的功能要求。[示例目录](examples/tasks)中有四个任务可供参考。
 
 ```bash
-git clone https://github.com/thegenlab/fun-CAD-harness.git
-cd fun-CAD-harness
-scripts/setup_conda.sh      # creates funcad-cad and funcad-chrono, writes .env
-scripts/funcad-gui          # starts the GUI on http://127.0.0.1:8765
+funcad --worker-provider codex --reasoning high --tier light \
+    create --mode free --construction --reviewer-reasoning high \
+    --project cam_toy --task examples/tasks/cam_follower_toy.md
+
+funcad resume cam_toy          # 用剩余预算继续已停止的运行
 ```
 
-在 Windows 的 PowerShell 中使用 `scripts\setup_conda.ps1` 和 `scripts\funcad-gui.ps1`。
-打开 GUI 打印的 `/launch#human=…` 链接。
+命令持续运行，直到机构通过、预算用尽，或需要你处理登录或额度问题。项目写入当前目录的 `.runtime_runs/projects/cam_toy/`。要更改位置，在 `create` 前加上 `--workspace DIR`。
 
-> 在 conda 模式下，智能体及其编写的程序直接在你的机器上以你的用户权限运行。
-> 如果无法接受，请使用 Docker 或专用机器/虚拟机——参见 [docs/security.md](docs/security.md)。
+## 图形界面
 
-### 2. 在 GUI 中启动运行
-
-![The New task page](docs/images/new-task.png)
-
-1. 在 **New task** 页面，选择一个示例（如 *cam follower toy*），或自己撰写机构描述。
-2. 选择智能体（Codex CLI 或 Claude Code）、模型和推理级别、预算档位、总时间限制以及单次仿真限制。
-   推荐的默认值是 *high* 档位，5 小时和 10 分钟；*light* 档位加 1 小时适合作为快速的首次尝试。
-   仿真时间不计入总时间限制，到达限制时仍在运行的仿真会继续运行——最长为限制的两倍，
-   并以 30 分钟为上限——之后才算作超时。
-3. 点击 **Start now (parallel)** 与已有的运行并行启动，或点击 **Add to queue (serial)**，
-   在当前运行全部结束后按顺序自动启动。你可以随时回到 New task 页面添加更多实验。
-4. **Run monitor** 页面（`/runs`）列出每个实验的已运行时长、阶段、预算使用情况、
-   最新的智能体活动和结果，并每隔几秒自动刷新。每张卡片会播放最新记录动作的短动画；
-   点击即可打开完整的 3D 动作回放。页面提供 **Stop**、**Resume** 和队列控制；
-   **Open details** 进入实时项目视图，可查看智能体的轨迹、每个 CAD 版本、3D 模型、仿真结果和回放。
-
-New task 页面上的环境面板会显示 CAD 和 PyChrono 解释器以及智能体 CLI 是否就绪，
-并为缺失的项目给出修复提示。
-语言切换（中文 / English）位于页面顶部。
-
-### 3. 命令行
-
-GUI 启动的就是你可以自己运行的同一条命令。`scripts/funcad` 使用 `.env` 中的环境运行它
-（Windows：`scripts\funcad.ps1`；Docker：`scripts/funcad-docker cli …`，
-你自己的任务文件放在 `./tasks`）：
+进入安装时使用的 FunCAD-Harness 仓库根目录，启动看板：
 
 ```bash
-scripts/funcad --worker-provider claude_code --reasoning high --tier light \
-  create --mode free --construction --project cam_toy --task examples/tasks/cam_follower_toy.md
-
-scripts/funcad resume cam_toy
+funcad-dashboard --workspace-root . --enable-launch
 ```
 
-命令会一直运行到实验结束。可以在 GUI（`scripts/funcad-gui`）中观看，
-其 Run monitor 会列出每个项目，包括从命令行启动的运行。
+打开终端打印的完整 **New task** 链接，保留末尾的 `#human=…`。在**新任务**页写下描述或载入示例，选择智能体和预算，然后选择**立即开始**或**加入队列**。当前看板启动的任务全部结束后，排队的任务会依次启动。请保持服务运行。在**运行监视器**中可以停止或继续任务，查看各版 CAD、智能体轨迹、仿真结果和运动回放。省略 `--enable-launch` 即可启动只读看板，此时可用 `--workspace-root DIR` 查看其他工作目录。默认端口为 8765。
 
-## 命令行参考
+![新任务页面：模式、任务描述、智能体、模型、预算与时长上限](docs/images/new-task-zh.png)
 
-不指定 `--budget-hours` 和 `--simulation-timeout` 时，运行使用其档位的推荐限制
-（`high`：总计 5 小时，每次仿真 10 分钟）。
-`--construction`（GUI 使用它，也是 `high` 档位的默认值）在 construction 监督器下运行项目，
-使循环在智能体出错后仍能继续。项目位于 `.runtime_runs/projects/<project>/`
-（任务、工作流状态、智能体回合、每个版本的设计、测试运行和证据）。
+## Windows
 
-| 智能体 | `--worker-provider` | 登录 | 状态 |
+推荐使用 **WSL2**，它提供完整的 Linux 沙箱，支持 FunCADBench。安装、智能体登录以及 PowerShell 启动脚本的用法见 [Windows 指南](docs/windows.md)。
+
+**原生 Windows 没有沙箱。** 智能体及其编写的所有程序都以你的 Windows 用户身份运行，可以访问你的文件和网络。请使用可信的机器和智能体。原生 Windows 只提供自由设计和图形界面，每次运行都会标明未使用沙箱。所有 FunCADBench 命令均会被拒绝，包括本地评测。
+
+## 运行 FunCADBench
+
+在 Linux 或 WSL2 上，FunCADBench 的 Harness 赛道为每个模型的每项任务提供三小时活跃时间、一次尝试。测试由同一个模型在新会话中绑定。按照快速开始安装 `funcad` 后，注册一份[基准仓库](https://github.com/thegenlab/funcadbench)的本地副本：
+
+```bash
+git clone https://github.com/thegenlab/funcadbench.git ../funcadbench
+funcad bench setup -a codex --benchmark ../funcadbench
+
+funcad bench doctor           # 同时评测一个已知设计，并让无需模型的智能体完成一项任务
+funcad bench run -a codex -m <model> -j 8 -o runs/my-model
+funcad bench status runs/my-model
+```
+
+`-a` 指定已配置的智能体：`kimi`、`codex`、`claude-code` 或自定义智能体。中断后再次执行相同的 `bench run` 命令会跳过已结束的任务，继续未完成的任务。
+
+### 提交到排行榜
+
+```bash
+funcad bench report runs/my-model --organization "My Lab"   # 生成 results.json 和 metadata.yaml
+funcad bench submit runs/my-model -o submission            # 汇总设计、绑定、轨迹和计时记录
+```
+
+1. 将 `submission` 目录发布到可匿名下载的公共数据仓库，例如 Hugging Face 数据集、GitHub 仓库或 Release、Zenodo。把地址写入 `metadata.yaml` 的 `artifacts` 字段。排行榜通过链接访问你的仓库。
+2. 向[排行榜仓库](https://github.com/thegenlab/funcadbench-leaderboard)提交拉取请求，在 `submissions/<yyyymm>_<model>_<agent>/` 下添加 `metadata.yaml` 和 `results.json`。
+
+`--organization` 是排行榜展示的提交方名称。`results.json` 按任务分别保存设计者与审核者报告的输入、缓存输入、缓存写入、输出 token 用量。排行榜按论文方法，根据模型公开 API 价格计算设计者的费用，无需自行填写。
+
+只发布 `submission` 目录。原始运行目录下的 `.benchmark-sandbox/` 含有智能体的私有会话文件。`bench submit` 会处理轮次、结果和计时记录中的敏感信息：运行、Harness、安装和用户目录分别替换为 `<RUN>`、`<HARNESS>`、`<FUNCAD_HOME>`、`~` 或 `/home/<USER>`，类似 `ip-10-0-0-5` 的主机名替换为 `<HOST>`，符合 API 密钥、令牌、私钥或邮箱格式的文本替换为 `<REDACTED:kind>`。提示词、智能体思考过程和输出、token 用量、会话 ID、设计和绑定保留原样。`redaction.json` 记录替换次数。发布前请通读提交内容，其他形式的姓名或秘密可能仍在其中。`--no-redact` 会保留全部原始记录。
+
+---
+
+## 详细说明
+
+### 平台支持
+
+| 平台 | 支持情况 |
+|---|---|
+| Linux x86-64 | 完整沙箱、自由设计、图形界面和 FunCADBench |
+| WSL2（x86-64 Linux） | 完整 Linux 沙箱、自由设计、图形界面和 FunCADBench |
+| 原生 Windows | 仅自由设计和图形界面。没有沙箱，不能使用 FunCADBench |
+| macOS | 不支持 |
+| Docker | 不支持。旧镜像已移除，请在 Linux 主机或 WSL2 上运行 |
+
+### 系统要求
+
+Linux x86-64 需要 `/usr/bin/python3` 和 CA 证书。每个并发任务预留 2 个 CPU 核心和 8 GiB 内存。沙箱使用非特权用户命名空间。如果系统限制此功能（例如启用了 AppArmor 的 Ubuntu 24.04），安装程序会打印管理员需要添加的规则。安装中断后可重新运行同一命令继续。
+
+### 智能体与推理强度
+
+| 智能体 | `bench setup -a` 和 `bench run -a` | `--worker-provider` | 推理强度 |
 |---|---|---|---|
-| Codex CLI | `codex`（默认） | `codex login` 或 `OPENAI_API_KEY` | 论文中使用 |
-| Claude Code | `claude_code` | `claude` 登录或 `ANTHROPIC_API_KEY` | 已支持 |
-| Cursor CLI | `cursor` | `cursor-agent login` | 实验性 |
-| Kimi CLI | `kimi` | Kimi CLI 登录 | 实验性 |
+| Codex CLI（0.155.1 至 0.172.0） | `codex` | `codex` | `low` 至 `xhigh` |
+| Claude Code | `claude-code` | `claude` | 使用 Claude 登录时仅限 `high` |
+| Kimi CLI | `kimi` | `kimi` | K3 支持 `low`、`high` 和 `max` |
+| Cursor CLI | `cursor` | `cursor` | 由模型名（`-m`）指定，`--reasoning` 对其无效 |
 
-独立审查者默认：作者为 Codex 和 Cursor 时使用 Codex，否则使用作者自己的智能体；
-可通过 `--reviewer-provider` 和 `--reviewer-model` 选择其他项。预算、档位、超时、模型和环境变量
-见 [docs/configuration.md](docs/configuration.md)。
+- `bench run` 默认使用 `high`，可用 `--reasoning` 更改；一次运行只用一种强度。
+- 自由设计（`create`）时请按快速开始显式指定 `--reasoning` 和 `--reviewer-reasoning`。Claude Code 和 Kimi 不接受缺省的 `medium`，会拒绝该轮运行。
+- 安装程序为智能体 CLI 创建私有副本，并将沙箱指向你的登录凭证。请使用官方独立安装程序。通过 npm 安装时，如命令是启动脚本，安装程序会给出提示并拒绝配置。
+- 对 Cursor，安装程序还记录 `cursor-agent models` 输出的模型列表，每轮会检查所用模型。更新 CLI 后请重新运行 `bench setup -a cursor`。
+- 使用 Claude 登录时，沙箱的网络策略只允许以 `high` 运行 `claude-fable-5-1`。要通过 Claude Code 使用其他模型，请配置自己的端点。
 
-## 通过编码智能体运行实验
-
-以下步骤面向被用户要求在本仓库中运行实验的编码智能体（Claude Code、Codex 等）。
-你负责操作框架；不要自己设计机构，也绝不要编辑 `.runtime_runs/` 或框架下的文件来改变结果。
-
-1. **环境。** 如果缺少 `.env`，运行 `scripts/setup_conda.sh`
-   （Windows：`scripts\setup_conda.ps1`；需要 10–20 分钟）。如果用户更喜欢 Docker，
-   则下文出现 `scripts/funcad …` 的地方改用 `scripts/funcad-docker cli …`，
-   GUI 改用 `scripts/funcad-docker`。检查作者智能体的 CLI 是否已登录
-   （`codex login status` 或 `claude auth status`）；未登录则请用户登录。
-2. **任务。** 如果用户指定了示例，使用 `examples/tasks/<name>.md`
-   （`folding_stool`、`cam_follower_toy`、`pulley_hoist`、`screw_jack`）。
-   否则把用户的描述用英文写成带有可度量功能需求的文本，保存到 `tasks/<project>.md`。
-   项目 id 由小写字母、数字和下划线组成，且在
-   `.runtime_runs/projects/` 中必须尚不存在（使用 Docker 时为 `runs/projects/`）。
-3. **启动**运行——它会持续数小时，所以放到后台，输出写入日志文件：
-   ```bash
-   mkdir -p .runtime_runs/logs
-   nohup scripts/funcad --worker-provider codex --reasoning high --tier high \
-     create --mode free --construction --project folding_stool \
-     --task examples/tasks/folding_stool.md > .runtime_runs/logs/folding_stool.log 2>&1 &
-   ```
-   使用用户要求的智能体、模型、推理级别和预算（参见
-   [命令行参考](#命令行参考)和
-   [docs/configuration.md](docs/configuration.md)）；否则保持这些默认值。
-4. **让用户观看。** 在后台启动 GUI
-   （`nohup scripts/funcad-gui > .runtime_runs/logs/gui.log 2>&1 &`），并把该日志中的
-   `Run monitor: http://127.0.0.1:8765/runs#human=…` 链接交给用户。
-   如果端口 8765 上已有 GUI 在运行，则复用它的链接。
-5. **检查进度**：在被询问时，查看
-   `.runtime_runs/projects/<project>/workflow.json`（使用 Docker 时为
-   `runs/projects/<project>/workflow.json`；字段 `phase`、`revision`、
-   `stop_reason`）和每个版本的 `runs/rNN/result.json`（`status`、
-   各项测试结果），或者看日志末尾。命令退出后——在其最终动作预览和摘要之后——
-   运行即已结束，其日志的最后一行是 JSON 状态。
-6. **汇报**：运行结束后，说明结果、共多少个版本、哪些测试通过，以及用于动作回放的 Run monitor 链接。
-   `scripts/funcad resume <project>` 会用剩余预算继续已停止的运行。
-
-## 运行如何工作
-
-1. **构建。** 作者智能体把提示分解为所需功能，构建机构（任意 CAD 工具；已提供 build123d），
-   并使用[模板 API](benchmark_templates/AUTHORING_API.md)起草 `task_template.py`。
-   在其回合中，它可以用
-   [作者工具](simulation_ready_cad_workflow/validation_pipeline/slim_harness/AUTHOR_TOOLS.md)
-   构建、预览、检查和仿真草稿。
-2. **准备。** 框架导入原始 STEP 实体，构建碰撞几何，并检查零件、关节和支撑。
-   它还会告知作者在真实装配中会悬空的零件——销钉够不到孔的关节、不接触任何东西的零件——
-   这类提示只是建议，绝不决定结果。
-3. **审查与绑定。** 独立的审查智能体审查模板，
-   并把其中的操作和测量绑定到本设计的实际零件上。
-4. **仿真。** PyChrono 运行每一次试验；对测量信号的固定表达式决定每项功能检查的结果。
-5. **反馈。** 结果、失败证据和剩余预算返回给作者，
-   作者据此修改设计、调整允许的建模选择或难度参数（会被记录，绝不悄悄修改），或者结束。
-
-物理结果始终来自程序，绝不来自智能体。当某个版本因智能体交付的内容而无法准备、绑定或仿真时，
-问题会作为版本反馈返回给作者。运行在以下情况结束：通过测试；预算用尽
-（在此之前，最后一个版本会得到一次最终评估，作者可以选择交付现有成果）；
-需要你处理智能体登录或配额；或者你按下 Stop。如果运行结束时没有任何可播放的仿真，
-框架会导出已记录的位姿，或让最终设计在重力下稳定片刻，
-因此总有动作可看；这类动作会标注为预览，而非测试。
-
-## 测试
+### 自定义模型端点
 
 ```bash
-python scripts/run_tests.py
+funcad bench setup -a codex --api-base https://host/v1 --api-key-file key.txt
 ```
 
-请使用 CAD 环境的 Python 运行。需要 PyChrono 的测试在 `SIMREADY_TEST_CHRONO_PYTHON`
-指向物理解释器时运行，否则跳过。列在
-`simulation_ready_cad_workflow/validation_pipeline/tests/known_failures.txt`
-中的测试在本次发布所基于的开发分支上就已失败（主要是关于预算检查点格式的过时断言）；
-在修复之前，它们会被报告为预期失败。
+指定 `--api-base` 和 `--api-key-file` 后，Codex 使用 OpenAI Responses 接口（`https://host/v1`），Claude Code 使用 Anthropic Messages 接口（`https://host`）。Kimi CLI 从自己的 `config.toml` 读取端点和密钥。沙箱按接口检查请求，仅放行推理，阻止访问同一主机的其他路径、服务端工具和远程文件或图像。
+
+### 自定义智能体 CLI
+
+通过一个 Python 适配器类描述 CLI 在沙箱中如何运行一轮，即可接入自定义智能体。
+
+```bash
+funcad bench setup -a my-agent --adapter my_package.my_adapter:MyAdapter \
+    --adapter-path /path/to/the/directory/holding/my_package --account ~/.my-agent
+funcad bench run -a my-agent -m my-model -t 3 -o runs/try
+```
+
+适配器继承 `CliAdapter`。[agent_adapter.py](simulation_ready_cad_workflow/validation_pipeline/benchmark_sandbox/agent_adapter.py) 的文档字符串描述了接口契约。
+
+| 方法 | 职责 |
+|---|---|
+| `setup(options)` | 配置新实例，记录 CLI 和登录凭证的位置 |
+| `command(turn)` | 指定启动一轮所用的参数和环境 |
+| `events(line, turn)` | 将 CLI 输出转换为轮次事件 |
+| `prepare_home(turn)` | 在本轮的私有目录中准备登录环境 |
+| `capture_session`、`restore_session` | 保存与恢复下一轮继续会话所需的文件 |
+| `model_api(settings)` | 声明模型端点及接口，格式为 `{"kind": ..., "base_url": "https://host/path"}`，类型可为 `anthropic_messages`、`openai_responses` 或 `openai_chat` |
+| `allowed_domains(settings)` | 声明其他允许访问的主机，其请求不受接口检查 |
+
+轮次事件为 JSON 对象。Harness 读取 `session`（UUID）、`message`（助手文本，最后一条是 JSON 答案）、`completed`（模型名和 token 用量）及 `error`。用量字段为 `input_tokens`（含缓存输入）、`cached_input_tokens`、`cache_write_input_tokens` 和 `output_tokens`（含推理）。缺少用量时，排行榜无法统计 token 和费用。
+
+[oracle_agent.py](simulation_ready_cad_workflow/validation_pipeline/benchmark_sandbox/oracle_agent.py) 是约一百行的完整示例。对于附带示例的任务，它依次提交设计与绑定。用 `funcad bench run -a oracle -t 3 -o runs/oracle` 可在无需登录、无需模型调用的情况下走完整个流程。`bench doctor` 也使用它。
+
+编写适配器时请注意：
+
+- 沙箱给每轮分配独立的空 `$HOME` 和临时目录。请用 CLI 自己的环境变量或选项把它指向 `turn.home`。
+- 用 `private_copy` 或 `private_tree` 从 `turn.home` 复制会话文件，其中可能有指向主机文件的链接。
+- 对于 `model_api` 声明的端点，CLI 必须接受沙箱证书。证书路径在 `SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS` 和 `CURL_CA_BUNDLE` 中。仅列在 `allowed_domains` 中的主机只按名称放行；`bench setup` 和 `bench doctor` 会列出这些主机。仅在使用上述三种接口之外的模型接口时这样配置，并在发布结果时说明。
+- 适配器不能使用现有名称及其别名：`kimi`、`codex`、`claude-code`、`cursor`。
+
+接口已通过 oracle 端到端测试，声明端点的请求检查也用沙箱内的探针验证过。尚未用此接口接入第三方模型智能体。
+
+### `bench doctor` 检查什么
+
+在 Linux 或 WSL2 上，无需调用模型即可检查两个环境能否导入、系统 Python 和用户命名空间是否可用、沙箱内程序是否只能读取授权文件且无法访问网络、各智能体配置是否有效，以及 Codex 自身的沙箱能否在不读取登录凭证的情况下启动。配置了基准仓库后，还会评测一个已知可通过的设计，再用 oracle 完成设计、审核和评测。后两项共约七分钟，可用 `--quick` 跳过。
+
+### 长时间运行
+
+- **分散到多台机器**：用 `--shard 1/4` 至 `--shard 4/4` 切分任务列表；`-t 1-10,25` 选择任务。
+- **登录或额度异常**：暂停分派，已在运行的任务会结束当前轮。处理问题后再次执行相同命令即可。
+- **每项任务一次尝试**：从头重跑时请使用新的输出目录。
+- **Slurm 作业**：在作业内运行安装程序写入的配置只对该作业有效。使用 Claude 登录的 Claude Code 与 Codex 需在 Slurm 外的普通主机上运行；安装程序会说明拒绝原因。
+
+### 一次运行的流程
+
+1. **设计**：设计智能体分解任务功能，使用 CAD 工具（附带 build123d）构建机构，并为自由设计任务通过[模板 API](benchmark_templates/AUTHORING_API.md)起草测试。它可以用[设计工具](simulation_ready_cad_workflow/validation_pipeline/slim_harness/AUTHOR_TOOLS.md)构建、预览、检查及仿真草稿。
+2. **准备**：Harness 导入原始 STEP 实体，生成碰撞几何，检查零件、关节和支承。
+3. **审核和绑定**：审核智能体在独立会话中将模板的操作和测量绑定到该设计的实际零件。
+4. **仿真**：PyChrono 运行所有试验。程序对测量信号应用固定判据，确定各项功能是否通过，并检查仿真运动中的干涉。
+5. **反馈**：将结果、失败证据和剩余预算交还设计智能体，以便修订设计、记录并调整允许修改的参数，或结束任务。
+
+机构通过、预算用尽、登录或额度需要处理、手动停止，都会结束一次运行。登录、额度与连接故障单独记录，不计为设计缺陷。
+
+### 预算
+
+| 档位（`--tier`） | 总活跃时间 | 每次仿真 | 每个设计的测试数 | 零件数 |
+|---|---|---|---|---|
+| `light` | 1 小时 | 1 分钟 | 2 | 10 |
+| `medium` | 2 小时 | 3 分钟 | 2 | 15 |
+| `high`（默认） | 3 小时 | 5 分钟 | 5 | 20 |
+
+`--budget-hours` 和 `--simulation-timeout` 可选择其他限制。活跃时间统计智能体、CAD、物理仿真和审计的工作时间，等待服务商的时间不计。基准固定为总活跃时间 3 小时，每次仿真 5 分钟。
+
+### 沙箱
+
+在 Linux 与 WSL2 上，智能体只能看到本次运行的文件，并通过检查每个请求的代理访问模型服务。智能体编写的程序（CAD 构建、仿真）无法访问网络。这些平台上的智能体运行需要已配置的沙箱。详细边界见[安全说明](docs/security.md)。
+
+### 更多资料
+
+- [配置说明](docs/configuration.md)介绍安装选项、模型、审核者、看板以及项目文件布局。
+- 用 `"$HOME/.funcad/envs/cad/bin/python" scripts/run_tests.py` 运行单元测试，最后一行 `RESULT:` 表示是否出现非预期失败。设置 `SIMREADY_TEST_CHRONO_PYTHON` 指向 `$HOME/.funcad/envs/chrono/bin/python` 即可运行 PyChrono 测试；未设置时会跳过这些测试。
 
 ## 引用
+
+FunCADBench 与 FunCAD-Harness 源自论文 *Can It Actually Work? Synthesizing Functional CAD Mechanisms*。如果使用了其中任何一个项目，请引用该论文：
 
 ```bibtex
 @article{zhang2026funcad,
   title   = {Can It Actually Work? Synthesizing Functional CAD Mechanisms},
   author  = {Zhang, Wenqian and Huang, Yangyi and Xu, Zigeng and Liu, Weiyang and Liu, Zhen},
+  journal = {arXiv preprint arXiv:2610.26861},
   year    = {2026}
 }
 ```
 
 ## 许可证
 
-MIT——见 [LICENSE](LICENSE)。仪表盘中捆绑的 three.js 构建保留其自身的 MIT 声明
-（`dashboard/static/viewer3d.LICENSE.txt`）。
+本项目采用 MIT 许可证，见 [LICENSE](LICENSE)。看板附带的 three.js 保留自己的 MIT 声明（`dashboard/static/viewer3d.LICENSE.txt`）。

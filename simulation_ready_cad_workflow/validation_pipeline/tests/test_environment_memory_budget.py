@@ -96,7 +96,7 @@ class EnvironmentMemoryTests(unittest.TestCase):
         prefix='simulation_ready_cad_workflow.validation_pipeline.slim_harness.construction_limits.'
         (self.root/'resource_policy.json').write_text(json.dumps({'max_process_tree_memory_gib':5}))
         result=SimpleNamespace(returncode=0,memory_budget={'mode':'explicit','max_rss_bytes':5*GIB})
-        with patch(prefix+'simulation_preflight',return_value={'effective_timeout_seconds':30,'configured_timeout_seconds':30}),patch(prefix+'run_bounded_subprocess',return_value=result) as run:
+        with patch(prefix+'simulation_preflight',return_value={'effective_timeout_seconds':30}),patch(prefix+'run_bounded_subprocess',return_value=result) as run:
             run_simulation_bounded(['fixture'],scene={},geometry={},test={'id':'one'},policy={},history_dir=self.root/'construction-simulations',report_path=self.root/'cost.json')
         self.assertEqual(5*GIB,run.call_args.kwargs['max_rss_bytes'])
         self.assertEqual(result.memory_budget,json.loads((self.root/'cost.json').read_text())['memory_budget'])

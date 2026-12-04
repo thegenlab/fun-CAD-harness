@@ -9,14 +9,12 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
 from unittest.mock import Mock, patch
 
 from ..mechanism.io import write_json_atomic
 from ..slim_harness import workflow as _workflow
-from ..slim_harness.construction_budget import BudgetConfig, BudgetExhausted, initialize_budget
+from ..slim_harness.construction_budget import BudgetExhausted, initialize_budget
 from ..slim_harness.construction_supervisor import _active_sandbox, execute_project, supervise_project
 from ..benchmark_sandbox.formal_limits import POST_MODEL_CAPTURE_SECONDS
 
@@ -209,60 +207,6 @@ class ConstructionSupervisorDeadlineTests(unittest.TestCase):
                 summarize.assert_called_once()
                 state=json.loads((project/'workflow.json').read_text())
                 self.assertNotIn('last_construction_feedback',state)
-
-    def test_provider_outage_waits_outside_the_budget_then_resumes_a_bounded_number_of_times(self):
-        # Recorded from Codex CLI 0.162.1; the same model answered again a minute later.
-        outage={'status':'provider_error','provider_error':{'kind':'exit','message':
-            '{"type": "error", "message": "Selected model is at capacity. Please try a different model."}'}}
-        for recovers in (True,False):
-            with self.subTest(recovers=recovers), tempfile.TemporaryDirectory() as directory:
-                project=Path(directory)/'.runtime_runs/projects/outage';project.mkdir(parents=True)
-                write_json_atomic(project/'workflow.json',{'request':{},'phase':'author_followup','stop_reason':'provider_error'})
-                budget=initialize_budget(project,BudgetConfig(hours=1))
-                phases=[];waiting=[];sleep=time.sleep
-                def resume(*_args,**_kwargs):
-                    phases.append(json.loads((project/'workflow.json').read_text())['phase'])
-                    return {'status':'PASS'} if recovers and len(phases)==3 else outage
-                def wait(seconds):
-                    # The runner keeps owning the project and shows the wait.
-                    runtime=json.loads((project/'workflow_runtime.json').read_text())
-                    waiting.append((runtime['status'],runtime['phase'],runtime['pid']))
-                    with self.assertRaises(_workflow.ActiveWorkflowError):_workflow.assert_inactive(project)
-                    sleep(seconds)
-                environment={key:value for key,value in os.environ.items() if key!='CADHARNESS_SANDBOX_STOP_FILE'}
-                with patch.dict(os.environ,environment,clear=True), patch(PREFIX+'PROVIDER_RECOVERY_RETRIES',2), \
-                        patch(PREFIX+'recovery_delay',return_value=.3) as delay, patch(PREFIX+'summary'), \
-                        patch(PREFIX+'time.sleep',side_effect=wait), \
-                        patch('simulation_ready_cad_workflow.validation_pipeline.slim_harness.cli.resume_project',side_effect=resume):
-                    result=execute_project(Path(directory),project)
-                self.assertEqual('PASS' if recovers else 'provider_error',result['status'])
-                self.assertEqual(['author_followup']*3,phases)
-                self.assertEqual([(0,300.),(1,300.)],[call.args for call in delay.call_args_list])
-                self.assertTrue(waiting)
-                self.assertEqual({('running','recovery_wait',os.getpid())},set(waiting))
-                state=json.loads((project/'workflow.json').read_text())
-                self.assertEqual(('author_followup',2),(state['phase'],state['recovery_attempt']))
-                self.assertNotIn('recovery_from_phase',state)
-                self.assertNotIn('last_construction_feedback',state)
-                self.assertGreater(budget.snapshot()['excluded_by_reason'].get('provider_wait',0),.5)
-
-    def test_operator_stop_ends_a_provider_outage_wait(self):
-        with tempfile.TemporaryDirectory() as directory:
-            project=Path(directory)/'.runtime_runs/projects/outage';project.mkdir(parents=True)
-            write_json_atomic(project/'workflow.json',{'request':{},'phase':'author_followup'})
-            initialize_budget(project,BudgetConfig(hours=1))
-            marker=project/'sandbox-stop-test.json'
-            outage={'status':'provider_error','provider_error':{'kind':'exit','message':'API Error: 503 Service Unavailable'}}
-            def resume(*_args,**_kwargs):
-                threading.Timer(.5,marker.touch).start();return outage
-            started=time.monotonic()
-            with patch.dict(os.environ,{'CADHARNESS_SANDBOX_STOP_FILE':str(marker)}), patch(PREFIX+'summary'), \
-                    patch('simulation_ready_cad_workflow.validation_pipeline.slim_harness.cli.resume_project',side_effect=resume) as resumed:
-                result=execute_project(Path(directory),project)
-            self.assertLess(time.monotonic()-started,4)
-            resumed.assert_called_once()
-            self.assertEqual(('INTERRUPTED','operator_stop'),(result['status'],result['stop_reason']))
-            self.assertEqual('stopped',json.loads((project/'workflow.json').read_text())['phase'])
 
     def test_stop_before_resume_does_not_start_worker_and_other_project_marker_is_ignored(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,0 +1,996 @@
+{
+  "schema_version": 1,
+  "source": "Original Cursor CLI model catalogue captured on HPC 2026-10-01",
+  "source_record": "benchmark_sandbox_integration_20261001/runtime_inventory/hpc-cursor-models.txt",
+  "source_sha256": "5860d20488482ac73ee8cb9a2bcdf7852b68dabd3e2269c73f597571dd9de150",
+  "models": {
+    "auto": {
+      "display_name": "Auto",
+      "cli_label": "Auto (default)"
+    },
+    "gpt-5.3-codex-low": {
+      "display_name": "Codex 5.3 Low",
+      "cli_label": "Codex 5.3 Low"
+    },
+    "gpt-5.3-codex-low-fast": {
+      "display_name": "Codex 5.3 Low Fast",
+      "cli_label": "Codex 5.3 Low Fast"
+    },
+    "gpt-5.3-codex": {
+      "display_name": "Codex 5.3",
+      "cli_label": "Codex 5.3"
+    },
+    "gpt-5.3-codex-fast": {
+      "display_name": "Codex 5.3 Fast",
+      "cli_label": "Codex 5.3 Fast"
+    },
+    "gpt-5.3-codex-high": {
+      "display_name": "Codex 5.3 High",
+      "cli_label": "Codex 5.3 High"
+    },
+    "gpt-5.3-codex-high-fast": {
+      "display_name": "Codex 5.3 High Fast",
+      "cli_label": "Codex 5.3 High Fast"
+    },
+    "gpt-5.3-codex-xhigh": {
+      "display_name": "Codex 5.3 Extra High",
+      "cli_label": "Codex 5.3 Extra High"
+    },
+    "gpt-5.3-codex-xhigh-fast": {
+      "display_name": "Codex 5.3 Extra High Fast",
+      "cli_label": "Codex 5.3 Extra High Fast"
+    },
+    "gpt-5.2": {
+      "display_name": "GPT-5.2",
+      "cli_label": "GPT-5.2"
+    },
+    "composer-2.5": {
+      "display_name": "Composer 2.5",
+      "cli_label": "Composer 2.5"
+    },
+    "claude-opus-5-thinking-high": {
+      "display_name": "Claude Opus 5 1M Thinking",
+      "cli_label": "Claude Opus 5 1M Thinking"
+    },
+    "claude-opus-5-thinking-high-fast": {
+      "display_name": "Claude Opus 5 1M Thinking Fast",
+      "cli_label": "Claude Opus 5 1M Thinking Fast"
+    },
+    "gpt-5.6-sol-high": {
+      "display_name": "GPT-5.6 Sol 1M High",
+      "cli_label": "GPT-5.6 Sol 1M High"
+    },
+    "gpt-5.6-sol-high-fast": {
+      "display_name": "GPT-5.6 Sol 1M High Fast",
+      "cli_label": "GPT-5.6 Sol 1M High Fast"
+    },
+    "gpt-5.6-sol-xhigh": {
+      "display_name": "GPT-5.6 Sol 1M Extra High",
+      "cli_label": "GPT-5.6 Sol 1M Extra High"
+    },
+    "gpt-5.6-sol-xhigh-fast": {
+      "display_name": "GPT-5.6 Sol 1M Extra High Fast",
+      "cli_label": "GPT-5.6 Sol 1M Extra High Fast"
+    },
+    "claude-fable-5-thinking-high": {
+      "display_name": "Claude Fable 5 1M Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Thinking (NO ZDR)"
+    },
+    "claude-fable-5-thinking-xhigh": {
+      "display_name": "Claude Fable 5 1M Extra High Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Extra High Thinking (NO ZDR)"
+    },
+    "cursor-grok-4.5-high": {
+      "display_name": "Grok 4.5",
+      "cli_label": "Grok 4.5"
+    },
+    "cursor-grok-4.5-high-fast": {
+      "display_name": "Grok 4.5 Fast",
+      "cli_label": "Grok 4.5 Fast"
+    },
+    "gemini-3.7-flash-high": {
+      "display_name": "Gemini 3.7 Flash",
+      "cli_label": "Gemini 3.7 Flash"
+    },
+    "claude-sonnet-5-thinking-high": {
+      "display_name": "Claude Sonnet 5 1M Thinking",
+      "cli_label": "Claude Sonnet 5 1M Thinking"
+    },
+    "claude-sonnet-5-thinking-xhigh": {
+      "display_name": "Claude Sonnet 5 1M Extra High Thinking",
+      "cli_label": "Claude Sonnet 5 1M Extra High Thinking"
+    },
+    "gpt-5.6-luna-high": {
+      "display_name": "GPT-5.6 Luna 1M High",
+      "cli_label": "GPT-5.6 Luna 1M High"
+    },
+    "grok-4.7-low": {
+      "display_name": "Grok 4.7  Low",
+      "cli_label": "Grok 4.7  Low"
+    },
+    "grok-4.7-low-fast": {
+      "display_name": "Grok 4.7  Low Fast​​",
+      "cli_label": "Grok 4.7  Low Fast​​"
+    },
+    "grok-4.7-medium": {
+      "display_name": "Grok 4.7  Medium",
+      "cli_label": "Grok 4.7  Medium"
+    },
+    "grok-4.7-medium-fast": {
+      "display_name": "Grok 4.7  Medium Fast​​",
+      "cli_label": "Grok 4.7  Medium Fast​​"
+    },
+    "grok-4.7-high": {
+      "display_name": "Grok 4.7  High",
+      "cli_label": "Grok 4.7  High"
+    },
+    "grok-4.7-high-fast": {
+      "display_name": "Grok 4.7  High Fast​​",
+      "cli_label": "Grok 4.7  High Fast​​"
+    },
+    "grok-4.7-xhigh": {
+      "display_name": "Grok 4.7  Extra High",
+      "cli_label": "Grok 4.7  Extra High"
+    },
+    "grok-4.7-xhigh-fast": {
+      "display_name": "Grok 4.7  Extra High Fast​​",
+      "cli_label": "Grok 4.7  Extra High Fast​​"
+    },
+    "cursor-grok-4.6-low": {
+      "display_name": "Grok 4.6 Low",
+      "cli_label": "Grok 4.6 Low"
+    },
+    "cursor-grok-4.6-low-fast": {
+      "display_name": "Grok 4.6 Low Fast",
+      "cli_label": "Grok 4.6 Low Fast"
+    },
+    "cursor-grok-4.6-medium": {
+      "display_name": "Grok 4.6 Medium",
+      "cli_label": "Grok 4.6 Medium"
+    },
+    "cursor-grok-4.6-medium-fast": {
+      "display_name": "Grok 4.6 Medium Fast",
+      "cli_label": "Grok 4.6 Medium Fast"
+    },
+    "cursor-grok-4.6-high": {
+      "display_name": "Grok 4.6",
+      "cli_label": "Grok 4.6"
+    },
+    "cursor-grok-4.6-high-fast": {
+      "display_name": "Grok 4.6 Fast",
+      "cli_label": "Grok 4.6 Fast"
+    },
+    "cursor-grok-4.6-xhigh": {
+      "display_name": "Grok 4.6 Extra High",
+      "cli_label": "Grok 4.6 Extra High"
+    },
+    "cursor-grok-4.6-xhigh-fast": {
+      "display_name": "Grok 4.6 Extra High Fast",
+      "cli_label": "Grok 4.6 Extra High Fast"
+    },
+    "composer-2.5-fast": {
+      "display_name": "Composer 2.5 Fast",
+      "cli_label": "Composer 2.5 Fast"
+    },
+    "claude-opus-5-5-low": {
+      "display_name": "Claude Opus 5.5 1M Low",
+      "cli_label": "Claude Opus 5.5 1M Low"
+    },
+    "claude-opus-5-5-low-fast": {
+      "display_name": "Claude Opus 5.5 1M Low Fast",
+      "cli_label": "Claude Opus 5.5 1M Low Fast"
+    },
+    "claude-opus-5-5-medium": {
+      "display_name": "Claude Opus 5.5 1M",
+      "cli_label": "Claude Opus 5.5 1M"
+    },
+    "claude-opus-5-5-medium-fast": {
+      "display_name": "Claude Opus 5.5 1M Fast",
+      "cli_label": "Claude Opus 5.5 1M Fast"
+    },
+    "claude-opus-5-5-high": {
+      "display_name": "Claude Opus 5.5 1M High",
+      "cli_label": "Claude Opus 5.5 1M High"
+    },
+    "claude-opus-5-5-high-fast": {
+      "display_name": "Claude Opus 5.5 1M High Fast",
+      "cli_label": "Claude Opus 5.5 1M High Fast"
+    },
+    "claude-opus-5-5-xhigh": {
+      "display_name": "Claude Opus 5.5 1M Extra High",
+      "cli_label": "Claude Opus 5.5 1M Extra High"
+    },
+    "claude-opus-5-5-xhigh-fast": {
+      "display_name": "Claude Opus 5.5 1M Extra High Fast",
+      "cli_label": "Claude Opus 5.5 1M Extra High Fast"
+    },
+    "claude-opus-5-5-max": {
+      "display_name": "Claude Opus 5.5 1M Max",
+      "cli_label": "Claude Opus 5.5 1M Max"
+    },
+    "claude-opus-5-5-max-fast": {
+      "display_name": "Claude Opus 5.5 1M Max Fast",
+      "cli_label": "Claude Opus 5.5 1M Max Fast"
+    },
+    "claude-opus-5-low": {
+      "display_name": "Claude Opus 5 1M Low",
+      "cli_label": "Claude Opus 5 1M Low"
+    },
+    "claude-opus-5-low-fast": {
+      "display_name": "Claude Opus 5 1M Low Fast",
+      "cli_label": "Claude Opus 5 1M Low Fast"
+    },
+    "claude-opus-5-medium": {
+      "display_name": "Claude Opus 5 1M Medium",
+      "cli_label": "Claude Opus 5 1M Medium"
+    },
+    "claude-opus-5-medium-fast": {
+      "display_name": "Claude Opus 5 1M Medium Fast",
+      "cli_label": "Claude Opus 5 1M Medium Fast"
+    },
+    "claude-opus-5-high": {
+      "display_name": "Claude Opus 5 1M",
+      "cli_label": "Claude Opus 5 1M"
+    },
+    "claude-opus-5-high-fast": {
+      "display_name": "Claude Opus 5 1M Fast",
+      "cli_label": "Claude Opus 5 1M Fast"
+    },
+    "claude-opus-5-thinking-low": {
+      "display_name": "Claude Opus 5 1M Low Thinking",
+      "cli_label": "Claude Opus 5 1M Low Thinking"
+    },
+    "claude-opus-5-thinking-low-fast": {
+      "display_name": "Claude Opus 5 1M Low Thinking Fast",
+      "cli_label": "Claude Opus 5 1M Low Thinking Fast"
+    },
+    "claude-opus-5-thinking-medium": {
+      "display_name": "Claude Opus 5 1M Medium Thinking",
+      "cli_label": "Claude Opus 5 1M Medium Thinking"
+    },
+    "claude-opus-5-thinking-medium-fast": {
+      "display_name": "Claude Opus 5 1M Medium Thinking Fast",
+      "cli_label": "Claude Opus 5 1M Medium Thinking Fast"
+    },
+    "claude-opus-5-thinking-xhigh": {
+      "display_name": "Claude Opus 5 1M Extra High Thinking",
+      "cli_label": "Claude Opus 5 1M Extra High Thinking"
+    },
+    "claude-opus-5-thinking-xhigh-fast": {
+      "display_name": "Claude Opus 5 1M Extra High Thinking Fast",
+      "cli_label": "Claude Opus 5 1M Extra High Thinking Fast"
+    },
+    "claude-opus-5-thinking-max": {
+      "display_name": "Claude Opus 5 1M Max Thinking",
+      "cli_label": "Claude Opus 5 1M Max Thinking"
+    },
+    "claude-opus-5-thinking-max-fast": {
+      "display_name": "Claude Opus 5 1M Max Thinking Fast",
+      "cli_label": "Claude Opus 5 1M Max Thinking Fast"
+    },
+    "claude-opus-4-8-low": {
+      "display_name": "Claude Opus 4.8 1M Low",
+      "cli_label": "Claude Opus 4.8 1M Low"
+    },
+    "claude-opus-4-8-low-fast": {
+      "display_name": "Claude Opus 4.8 1M Low Fast",
+      "cli_label": "Claude Opus 4.8 1M Low Fast"
+    },
+    "claude-opus-4-8-medium": {
+      "display_name": "Claude Opus 4.8 1M Medium",
+      "cli_label": "Claude Opus 4.8 1M Medium"
+    },
+    "claude-opus-4-8-medium-fast": {
+      "display_name": "Claude Opus 4.8 1M Medium Fast",
+      "cli_label": "Claude Opus 4.8 1M Medium Fast"
+    },
+    "claude-opus-4-8-high": {
+      "display_name": "Claude Opus 4.8 1M",
+      "cli_label": "Claude Opus 4.8 1M"
+    },
+    "claude-opus-4-8-high-fast": {
+      "display_name": "Claude Opus 4.8 1M Fast",
+      "cli_label": "Claude Opus 4.8 1M Fast"
+    },
+    "claude-opus-4-8-xhigh": {
+      "display_name": "Claude Opus 4.8 1M Extra High",
+      "cli_label": "Claude Opus 4.8 1M Extra High"
+    },
+    "claude-opus-4-8-xhigh-fast": {
+      "display_name": "Claude Opus 4.8 1M Extra High Fast",
+      "cli_label": "Claude Opus 4.8 1M Extra High Fast"
+    },
+    "claude-opus-4-8-max": {
+      "display_name": "Claude Opus 4.8 1M Max",
+      "cli_label": "Claude Opus 4.8 1M Max"
+    },
+    "claude-opus-4-8-max-fast": {
+      "display_name": "Claude Opus 4.8 1M Max Fast",
+      "cli_label": "Claude Opus 4.8 1M Max Fast"
+    },
+    "claude-opus-4-8-thinking-low": {
+      "display_name": "Claude Opus 4.8 1M Low Thinking",
+      "cli_label": "Claude Opus 4.8 1M Low Thinking"
+    },
+    "claude-opus-4-8-thinking-low-fast": {
+      "display_name": "Claude Opus 4.8 1M Low Thinking Fast",
+      "cli_label": "Claude Opus 4.8 1M Low Thinking Fast"
+    },
+    "claude-opus-4-8-thinking-medium": {
+      "display_name": "Claude Opus 4.8 1M Medium Thinking",
+      "cli_label": "Claude Opus 4.8 1M Medium Thinking"
+    },
+    "claude-opus-4-8-thinking-medium-fast": {
+      "display_name": "Claude Opus 4.8 1M Medium Thinking Fast",
+      "cli_label": "Claude Opus 4.8 1M Medium Thinking Fast"
+    },
+    "claude-opus-4-8-thinking-high": {
+      "display_name": "Claude Opus 4.8 1M Thinking",
+      "cli_label": "Claude Opus 4.8 1M Thinking"
+    },
+    "claude-opus-4-8-thinking-high-fast": {
+      "display_name": "Claude Opus 4.8 1M Thinking Fast",
+      "cli_label": "Claude Opus 4.8 1M Thinking Fast"
+    },
+    "claude-opus-4-8-thinking-xhigh": {
+      "display_name": "Claude Opus 4.8 1M Extra High Thinking",
+      "cli_label": "Claude Opus 4.8 1M Extra High Thinking"
+    },
+    "claude-opus-4-8-thinking-xhigh-fast": {
+      "display_name": "Claude Opus 4.8 1M Extra High Thinking Fast",
+      "cli_label": "Claude Opus 4.8 1M Extra High Thinking Fast"
+    },
+    "claude-opus-4-8-thinking-max": {
+      "display_name": "Claude Opus 4.8 1M Max Thinking",
+      "cli_label": "Claude Opus 4.8 1M Max Thinking"
+    },
+    "claude-opus-4-8-thinking-max-fast": {
+      "display_name": "Claude Opus 4.8 1M Max Thinking Fast",
+      "cli_label": "Claude Opus 4.8 1M Max Thinking Fast"
+    },
+    "gpt-5.6-sol-none": {
+      "display_name": "GPT-5.6 Sol 1M None",
+      "cli_label": "GPT-5.6 Sol 1M None"
+    },
+    "gpt-5.6-sol-none-fast": {
+      "display_name": "GPT-5.6 Sol 1M None Fast",
+      "cli_label": "GPT-5.6 Sol 1M None Fast"
+    },
+    "gpt-5.6-sol-low": {
+      "display_name": "GPT-5.6 Sol 1M Low",
+      "cli_label": "GPT-5.6 Sol 1M Low"
+    },
+    "gpt-5.6-sol-low-fast": {
+      "display_name": "GPT-5.6 Sol 1M Low Fast",
+      "cli_label": "GPT-5.6 Sol 1M Low Fast"
+    },
+    "gpt-5.6-sol-medium": {
+      "display_name": "GPT-5.6 Sol 1M",
+      "cli_label": "GPT-5.6 Sol 1M"
+    },
+    "gpt-5.6-sol-medium-fast": {
+      "display_name": "GPT-5.6 Sol 1M Fast",
+      "cli_label": "GPT-5.6 Sol 1M Fast"
+    },
+    "gpt-5.6-sol-max": {
+      "display_name": "GPT-5.6 Sol 1M Max",
+      "cli_label": "GPT-5.6 Sol 1M Max"
+    },
+    "gpt-5.6-sol-max-fast": {
+      "display_name": "GPT-5.6 Sol 1M Max Fast",
+      "cli_label": "GPT-5.6 Sol 1M Max Fast"
+    },
+    "gpt-5.5-none": {
+      "display_name": "GPT-5.5 1M None",
+      "cli_label": "GPT-5.5 1M None"
+    },
+    "gpt-5.5-none-fast": {
+      "display_name": "GPT-5.5 None Fast",
+      "cli_label": "GPT-5.5 None Fast"
+    },
+    "gpt-5.5-low": {
+      "display_name": "GPT-5.5 1M Low",
+      "cli_label": "GPT-5.5 1M Low"
+    },
+    "gpt-5.5-low-fast": {
+      "display_name": "GPT-5.5 Low Fast",
+      "cli_label": "GPT-5.5 Low Fast"
+    },
+    "gpt-5.5-medium": {
+      "display_name": "GPT-5.5 1M",
+      "cli_label": "GPT-5.5 1M"
+    },
+    "gpt-5.5-medium-fast": {
+      "display_name": "GPT-5.5 Fast",
+      "cli_label": "GPT-5.5 Fast"
+    },
+    "gpt-5.5-high": {
+      "display_name": "GPT-5.5 1M High",
+      "cli_label": "GPT-5.5 1M High"
+    },
+    "gpt-5.5-high-fast": {
+      "display_name": "GPT-5.5 High Fast",
+      "cli_label": "GPT-5.5 High Fast"
+    },
+    "gpt-5.5-extra-high": {
+      "display_name": "GPT-5.5 1M Extra High",
+      "cli_label": "GPT-5.5 1M Extra High"
+    },
+    "gpt-5.5-extra-high-fast": {
+      "display_name": "GPT-5.5 Extra High Fast",
+      "cli_label": "GPT-5.5 Extra High Fast"
+    },
+    "claude-fable-5-1-low": {
+      "display_name": "Claude Fable 5.1 1M Low (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Low (NO ZDR)"
+    },
+    "claude-fable-5-1-medium": {
+      "display_name": "Claude Fable 5.1 1M Medium (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Medium (NO ZDR)"
+    },
+    "claude-fable-5-1-high": {
+      "display_name": "Claude Fable 5.1 1M (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M (NO ZDR)"
+    },
+    "claude-fable-5-1-xhigh": {
+      "display_name": "Claude Fable 5.1 1M Extra High (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Extra High (NO ZDR)"
+    },
+    "claude-fable-5-1-max": {
+      "display_name": "Claude Fable 5.1 1M Max (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Max (NO ZDR)"
+    },
+    "claude-fable-5-1-thinking-low": {
+      "display_name": "Claude Fable 5.1 1M Low Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Low Thinking (NO ZDR)"
+    },
+    "claude-fable-5-1-thinking-medium": {
+      "display_name": "Claude Fable 5.1 1M Medium Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Medium Thinking (NO ZDR)"
+    },
+    "claude-fable-5-1-thinking-high": {
+      "display_name": "Claude Fable 5.1 1M Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Thinking (NO ZDR)",
+      "runtime_labels": [
+        "Claude Fable 5.1 300K High"
+      ]
+    },
+    "claude-fable-5-1-thinking-xhigh": {
+      "display_name": "Claude Fable 5.1 1M Extra High Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Extra High Thinking (NO ZDR)"
+    },
+    "claude-fable-5-1-thinking-max": {
+      "display_name": "Claude Fable 5.1 1M Max Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5.1 1M Max Thinking (NO ZDR)"
+    },
+    "claude-fable-5-low": {
+      "display_name": "Claude Fable 5 1M Low (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Low (NO ZDR)"
+    },
+    "claude-fable-5-medium": {
+      "display_name": "Claude Fable 5 1M Medium (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Medium (NO ZDR)"
+    },
+    "claude-fable-5-high": {
+      "display_name": "Claude Fable 5 1M (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M (NO ZDR)"
+    },
+    "claude-fable-5-xhigh": {
+      "display_name": "Claude Fable 5 1M Extra High (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Extra High (NO ZDR)"
+    },
+    "claude-fable-5-max": {
+      "display_name": "Claude Fable 5 1M Max (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Max (NO ZDR)"
+    },
+    "claude-fable-5-thinking-low": {
+      "display_name": "Claude Fable 5 1M Low Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Low Thinking (NO ZDR)"
+    },
+    "claude-fable-5-thinking-medium": {
+      "display_name": "Claude Fable 5 1M Medium Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Medium Thinking (NO ZDR)"
+    },
+    "claude-fable-5-thinking-max": {
+      "display_name": "Claude Fable 5 1M Max Thinking (NO ZDR)",
+      "cli_label": "Claude Fable 5 1M Max Thinking (NO ZDR)"
+    },
+    "cursor-grok-4.5-low": {
+      "display_name": "Grok 4.5 Low",
+      "cli_label": "Grok 4.5 Low"
+    },
+    "cursor-grok-4.5-low-fast": {
+      "display_name": "Grok 4.5 Low Fast",
+      "cli_label": "Grok 4.5 Low Fast"
+    },
+    "cursor-grok-4.5-medium": {
+      "display_name": "Grok 4.5 Medium",
+      "cli_label": "Grok 4.5 Medium"
+    },
+    "cursor-grok-4.5-medium-fast": {
+      "display_name": "Grok 4.5 Medium Fast",
+      "cli_label": "Grok 4.5 Medium Fast"
+    },
+    "gemini-3.8-flash-low": {
+      "display_name": "Gemini 3.8 Flash Low",
+      "cli_label": "Gemini 3.8 Flash Low"
+    },
+    "gemini-3.8-flash-medium": {
+      "display_name": "Gemini 3.8 Flash Medium",
+      "cli_label": "Gemini 3.8 Flash Medium"
+    },
+    "gemini-3.8-flash-high": {
+      "display_name": "Gemini 3.8 Flash High",
+      "cli_label": "Gemini 3.8 Flash High"
+    },
+    "gemini-3.7-flash-low": {
+      "display_name": "Gemini 3.7 Flash Low",
+      "cli_label": "Gemini 3.7 Flash Low"
+    },
+    "gemini-3.7-flash-medium": {
+      "display_name": "Gemini 3.7 Flash Medium",
+      "cli_label": "Gemini 3.7 Flash Medium"
+    },
+    "muse-spark-1.3-minimal": {
+      "display_name": "Muse Spark 1.3 1M Minimal",
+      "cli_label": "Muse Spark 1.3 1M Minimal"
+    },
+    "muse-spark-1.3-low": {
+      "display_name": "Muse Spark 1.3 1M Low",
+      "cli_label": "Muse Spark 1.3 1M Low"
+    },
+    "muse-spark-1.3-medium": {
+      "display_name": "Muse Spark 1.3 1M Medium",
+      "cli_label": "Muse Spark 1.3 1M Medium"
+    },
+    "muse-spark-1.3-high": {
+      "display_name": "Muse Spark 1.3 1M",
+      "cli_label": "Muse Spark 1.3 1M"
+    },
+    "muse-spark-1.3-xhigh": {
+      "display_name": "Muse Spark 1.3 1M Extra High",
+      "cli_label": "Muse Spark 1.3 1M Extra High"
+    },
+    "muse-spark-1.3-max": {
+      "display_name": "Muse Spark 1.3 1M Max",
+      "cli_label": "Muse Spark 1.3 1M Max"
+    },
+    "gpt-5.6-terra-none": {
+      "display_name": "GPT-5.6 Terra 1M None",
+      "cli_label": "GPT-5.6 Terra 1M None"
+    },
+    "gpt-5.6-terra-none-fast": {
+      "display_name": "GPT-5.6 Terra 1M None Fast",
+      "cli_label": "GPT-5.6 Terra 1M None Fast"
+    },
+    "gpt-5.6-terra-low": {
+      "display_name": "GPT-5.6 Terra 1M Low",
+      "cli_label": "GPT-5.6 Terra 1M Low"
+    },
+    "gpt-5.6-terra-low-fast": {
+      "display_name": "GPT-5.6 Terra 1M Low Fast",
+      "cli_label": "GPT-5.6 Terra 1M Low Fast"
+    },
+    "gpt-5.6-terra-medium": {
+      "display_name": "GPT-5.6 Terra 1M",
+      "cli_label": "GPT-5.6 Terra 1M"
+    },
+    "gpt-5.6-terra-medium-fast": {
+      "display_name": "GPT-5.6 Terra 1M Fast",
+      "cli_label": "GPT-5.6 Terra 1M Fast"
+    },
+    "gpt-5.6-terra-high": {
+      "display_name": "GPT-5.6 Terra 1M High",
+      "cli_label": "GPT-5.6 Terra 1M High"
+    },
+    "gpt-5.6-terra-high-fast": {
+      "display_name": "GPT-5.6 Terra 1M High Fast",
+      "cli_label": "GPT-5.6 Terra 1M High Fast"
+    },
+    "gpt-5.6-terra-xhigh": {
+      "display_name": "GPT-5.6 Terra 1M Extra High",
+      "cli_label": "GPT-5.6 Terra 1M Extra High"
+    },
+    "gpt-5.6-terra-xhigh-fast": {
+      "display_name": "GPT-5.6 Terra 1M Extra High Fast",
+      "cli_label": "GPT-5.6 Terra 1M Extra High Fast"
+    },
+    "gpt-5.6-terra-max": {
+      "display_name": "GPT-5.6 Terra 1M Max",
+      "cli_label": "GPT-5.6 Terra 1M Max"
+    },
+    "gpt-5.6-terra-max-fast": {
+      "display_name": "GPT-5.6 Terra 1M Max Fast",
+      "cli_label": "GPT-5.6 Terra 1M Max Fast"
+    },
+    "claude-sonnet-5-5-low": {
+      "display_name": "Claude Sonnet 5.5  Low",
+      "cli_label": "Claude Sonnet 5.5  Low"
+    },
+    "claude-sonnet-5-5-medium": {
+      "display_name": "Claude Sonnet 5.5  Medium",
+      "cli_label": "Claude Sonnet 5.5  Medium"
+    },
+    "claude-sonnet-5-5-high": {
+      "display_name": "Claude Sonnet 5.5  High",
+      "cli_label": "Claude Sonnet 5.5  High"
+    },
+    "claude-sonnet-5-5-xhigh": {
+      "display_name": "Claude Sonnet 5.5  Extra High",
+      "cli_label": "Claude Sonnet 5.5  Extra High"
+    },
+    "claude-sonnet-5-5-max": {
+      "display_name": "Claude Sonnet 5.5  Max",
+      "cli_label": "Claude Sonnet 5.5  Max"
+    },
+    "claude-sonnet-5-low": {
+      "display_name": "Claude Sonnet 5 1M Low",
+      "cli_label": "Claude Sonnet 5 1M Low"
+    },
+    "claude-sonnet-5-medium": {
+      "display_name": "Claude Sonnet 5 1M Medium",
+      "cli_label": "Claude Sonnet 5 1M Medium"
+    },
+    "claude-sonnet-5-high": {
+      "display_name": "Claude Sonnet 5 1M",
+      "cli_label": "Claude Sonnet 5 1M"
+    },
+    "claude-sonnet-5-xhigh": {
+      "display_name": "Claude Sonnet 5 1M Extra High",
+      "cli_label": "Claude Sonnet 5 1M Extra High"
+    },
+    "claude-sonnet-5-max": {
+      "display_name": "Claude Sonnet 5 1M Max",
+      "cli_label": "Claude Sonnet 5 1M Max"
+    },
+    "claude-sonnet-5-thinking-low": {
+      "display_name": "Claude Sonnet 5 1M Low Thinking",
+      "cli_label": "Claude Sonnet 5 1M Low Thinking"
+    },
+    "claude-sonnet-5-thinking-medium": {
+      "display_name": "Claude Sonnet 5 1M Medium Thinking",
+      "cli_label": "Claude Sonnet 5 1M Medium Thinking"
+    },
+    "claude-sonnet-5-thinking-max": {
+      "display_name": "Claude Sonnet 5 1M Max Thinking",
+      "cli_label": "Claude Sonnet 5 1M Max Thinking"
+    },
+    "claude-4.6-sonnet-medium": {
+      "display_name": "Claude Sonnet 4.6 1M",
+      "cli_label": "Claude Sonnet 4.6 1M"
+    },
+    "claude-4.6-sonnet-medium-thinking": {
+      "display_name": "Claude Sonnet 4.6 1M Thinking",
+      "cli_label": "Claude Sonnet 4.6 1M Thinking"
+    },
+    "claude-opus-4-7-low": {
+      "display_name": "Claude Opus 4.7 1M Low",
+      "cli_label": "Claude Opus 4.7 1M Low"
+    },
+    "claude-opus-4-7-low-fast": {
+      "display_name": "Claude Opus 4.7 1M Low Fast",
+      "cli_label": "Claude Opus 4.7 1M Low Fast"
+    },
+    "claude-opus-4-7-medium": {
+      "display_name": "Claude Opus 4.7 1M Medium",
+      "cli_label": "Claude Opus 4.7 1M Medium"
+    },
+    "claude-opus-4-7-medium-fast": {
+      "display_name": "Claude Opus 4.7 1M Medium Fast",
+      "cli_label": "Claude Opus 4.7 1M Medium Fast"
+    },
+    "claude-opus-4-7-high": {
+      "display_name": "Claude Opus 4.7 1M High",
+      "cli_label": "Claude Opus 4.7 1M High"
+    },
+    "claude-opus-4-7-high-fast": {
+      "display_name": "Claude Opus 4.7 1M High Fast",
+      "cli_label": "Claude Opus 4.7 1M High Fast"
+    },
+    "claude-opus-4-7-xhigh": {
+      "display_name": "Claude Opus 4.7 1M",
+      "cli_label": "Claude Opus 4.7 1M"
+    },
+    "claude-opus-4-7-xhigh-fast": {
+      "display_name": "Claude Opus 4.7 1M Fast",
+      "cli_label": "Claude Opus 4.7 1M Fast"
+    },
+    "claude-opus-4-7-max": {
+      "display_name": "Claude Opus 4.7 1M Max",
+      "cli_label": "Claude Opus 4.7 1M Max"
+    },
+    "claude-opus-4-7-max-fast": {
+      "display_name": "Claude Opus 4.7 1M Max Fast",
+      "cli_label": "Claude Opus 4.7 1M Max Fast"
+    },
+    "claude-opus-4-7-thinking-low": {
+      "display_name": "Claude Opus 4.7 1M Low Thinking",
+      "cli_label": "Claude Opus 4.7 1M Low Thinking"
+    },
+    "claude-opus-4-7-thinking-low-fast": {
+      "display_name": "Claude Opus 4.7 1M Low Thinking Fast",
+      "cli_label": "Claude Opus 4.7 1M Low Thinking Fast"
+    },
+    "claude-opus-4-7-thinking-medium": {
+      "display_name": "Claude Opus 4.7 1M Medium Thinking",
+      "cli_label": "Claude Opus 4.7 1M Medium Thinking"
+    },
+    "claude-opus-4-7-thinking-medium-fast": {
+      "display_name": "Claude Opus 4.7 1M Medium Thinking Fast",
+      "cli_label": "Claude Opus 4.7 1M Medium Thinking Fast"
+    },
+    "claude-opus-4-7-thinking-high": {
+      "display_name": "Claude Opus 4.7 1M High Thinking",
+      "cli_label": "Claude Opus 4.7 1M High Thinking"
+    },
+    "claude-opus-4-7-thinking-high-fast": {
+      "display_name": "Claude Opus 4.7 1M High Thinking Fast",
+      "cli_label": "Claude Opus 4.7 1M High Thinking Fast"
+    },
+    "claude-opus-4-7-thinking-xhigh": {
+      "display_name": "Claude Opus 4.7 1M Thinking",
+      "cli_label": "Claude Opus 4.7 1M Thinking"
+    },
+    "claude-opus-4-7-thinking-xhigh-fast": {
+      "display_name": "Claude Opus 4.7 1M Thinking Fast",
+      "cli_label": "Claude Opus 4.7 1M Thinking Fast"
+    },
+    "claude-opus-4-7-thinking-max": {
+      "display_name": "Claude Opus 4.7 1M Max Thinking",
+      "cli_label": "Claude Opus 4.7 1M Max Thinking"
+    },
+    "claude-opus-4-7-thinking-max-fast": {
+      "display_name": "Claude Opus 4.7 1M Max Thinking Fast",
+      "cli_label": "Claude Opus 4.7 1M Max Thinking Fast"
+    },
+    "gpt-5.4-low": {
+      "display_name": "GPT-5.4 1M Low",
+      "cli_label": "GPT-5.4 1M Low"
+    },
+    "gpt-5.4-medium": {
+      "display_name": "GPT-5.4 1M",
+      "cli_label": "GPT-5.4 1M"
+    },
+    "gpt-5.4-medium-fast": {
+      "display_name": "GPT-5.4 Fast",
+      "cli_label": "GPT-5.4 Fast"
+    },
+    "gpt-5.4-high": {
+      "display_name": "GPT-5.4 1M High",
+      "cli_label": "GPT-5.4 1M High"
+    },
+    "gpt-5.4-high-fast": {
+      "display_name": "GPT-5.4 High Fast",
+      "cli_label": "GPT-5.4 High Fast"
+    },
+    "gpt-5.4-xhigh": {
+      "display_name": "GPT-5.4 1M Extra High",
+      "cli_label": "GPT-5.4 1M Extra High"
+    },
+    "gpt-5.4-xhigh-fast": {
+      "display_name": "GPT-5.4 Extra High Fast",
+      "cli_label": "GPT-5.4 Extra High Fast"
+    },
+    "claude-4.6-opus-high": {
+      "display_name": "Claude Opus 4.6 1M",
+      "cli_label": "Claude Opus 4.6 1M"
+    },
+    "claude-4.6-opus-max": {
+      "display_name": "Claude Opus 4.6 1M Max",
+      "cli_label": "Claude Opus 4.6 1M Max"
+    },
+    "claude-4.6-opus-high-thinking": {
+      "display_name": "Claude Opus 4.6 1M Thinking",
+      "cli_label": "Claude Opus 4.6 1M Thinking"
+    },
+    "claude-4.6-opus-max-thinking": {
+      "display_name": "Claude Opus 4.6 1M Max Thinking",
+      "cli_label": "Claude Opus 4.6 1M Max Thinking"
+    },
+    "claude-4.5-opus-high": {
+      "display_name": "Claude Opus 4.5",
+      "cli_label": "Claude Opus 4.5"
+    },
+    "claude-4.5-opus-high-thinking": {
+      "display_name": "Claude Opus 4.5 Thinking",
+      "cli_label": "Claude Opus 4.5 Thinking"
+    },
+    "gpt-5.2-low": {
+      "display_name": "GPT-5.2 Low",
+      "cli_label": "GPT-5.2 Low"
+    },
+    "gpt-5.2-low-fast": {
+      "display_name": "GPT-5.2 Low Fast",
+      "cli_label": "GPT-5.2 Low Fast"
+    },
+    "gpt-5.2-fast": {
+      "display_name": "GPT-5.2 Fast",
+      "cli_label": "GPT-5.2 Fast"
+    },
+    "gpt-5.2-high": {
+      "display_name": "GPT-5.2 High",
+      "cli_label": "GPT-5.2 High"
+    },
+    "gpt-5.2-high-fast": {
+      "display_name": "GPT-5.2 High Fast",
+      "cli_label": "GPT-5.2 High Fast"
+    },
+    "gpt-5.2-xhigh": {
+      "display_name": "GPT-5.2 Extra High",
+      "cli_label": "GPT-5.2 Extra High"
+    },
+    "gpt-5.2-xhigh-fast": {
+      "display_name": "GPT-5.2 Extra High Fast",
+      "cli_label": "GPT-5.2 Extra High Fast"
+    },
+    "gpt-5.6-luna-none": {
+      "display_name": "GPT-5.6 Luna 1M None",
+      "cli_label": "GPT-5.6 Luna 1M None"
+    },
+    "gpt-5.6-luna-none-fast": {
+      "display_name": "GPT-5.6 Luna 1M None Fast",
+      "cli_label": "GPT-5.6 Luna 1M None Fast"
+    },
+    "gpt-5.6-luna-low": {
+      "display_name": "GPT-5.6 Luna 1M Low",
+      "cli_label": "GPT-5.6 Luna 1M Low"
+    },
+    "gpt-5.6-luna-low-fast": {
+      "display_name": "GPT-5.6 Luna 1M Low Fast",
+      "cli_label": "GPT-5.6 Luna 1M Low Fast"
+    },
+    "gpt-5.6-luna-medium": {
+      "display_name": "GPT-5.6 Luna 1M",
+      "cli_label": "GPT-5.6 Luna 1M"
+    },
+    "gpt-5.6-luna-medium-fast": {
+      "display_name": "GPT-5.6 Luna 1M Fast",
+      "cli_label": "GPT-5.6 Luna 1M Fast"
+    },
+    "gpt-5.6-luna-high-fast": {
+      "display_name": "GPT-5.6 Luna 1M High Fast",
+      "cli_label": "GPT-5.6 Luna 1M High Fast"
+    },
+    "gpt-5.6-luna-xhigh": {
+      "display_name": "GPT-5.6 Luna 1M Extra High",
+      "cli_label": "GPT-5.6 Luna 1M Extra High"
+    },
+    "gpt-5.6-luna-xhigh-fast": {
+      "display_name": "GPT-5.6 Luna 1M Extra High Fast",
+      "cli_label": "GPT-5.6 Luna 1M Extra High Fast"
+    },
+    "gpt-5.6-luna-max": {
+      "display_name": "GPT-5.6 Luna 1M Max",
+      "cli_label": "GPT-5.6 Luna 1M Max"
+    },
+    "gpt-5.6-luna-max-fast": {
+      "display_name": "GPT-5.6 Luna 1M Max Fast",
+      "cli_label": "GPT-5.6 Luna 1M Max Fast"
+    },
+    "gemini-3.6-flash-minimal": {
+      "display_name": "Gemini 3.6 Flash Minimal",
+      "cli_label": "Gemini 3.6 Flash Minimal"
+    },
+    "gemini-3.6-flash-low": {
+      "display_name": "Gemini 3.6 Flash Low",
+      "cli_label": "Gemini 3.6 Flash Low"
+    },
+    "gemini-3.6-flash-medium": {
+      "display_name": "Gemini 3.6 Flash Medium",
+      "cli_label": "Gemini 3.6 Flash Medium"
+    },
+    "gemini-3.6-flash-high": {
+      "display_name": "Gemini 3.6 Flash",
+      "cli_label": "Gemini 3.6 Flash"
+    },
+    "gemini-3.1-pro": {
+      "display_name": "Gemini 3.1 Pro",
+      "cli_label": "Gemini 3.1 Pro"
+    },
+    "gpt-5.4-mini-none": {
+      "display_name": "GPT-5.4 Mini None",
+      "cli_label": "GPT-5.4 Mini None"
+    },
+    "gpt-5.4-mini-low": {
+      "display_name": "GPT-5.4 Mini Low",
+      "cli_label": "GPT-5.4 Mini Low"
+    },
+    "gpt-5.4-mini-medium": {
+      "display_name": "GPT-5.4 Mini",
+      "cli_label": "GPT-5.4 Mini"
+    },
+    "gpt-5.4-mini-high": {
+      "display_name": "GPT-5.4 Mini High",
+      "cli_label": "GPT-5.4 Mini High"
+    },
+    "gpt-5.4-mini-xhigh": {
+      "display_name": "GPT-5.4 Mini Extra High",
+      "cli_label": "GPT-5.4 Mini Extra High"
+    },
+    "gpt-5.4-nano-none": {
+      "display_name": "GPT-5.4 Nano None",
+      "cli_label": "GPT-5.4 Nano None"
+    },
+    "gpt-5.4-nano-low": {
+      "display_name": "GPT-5.4 Nano Low",
+      "cli_label": "GPT-5.4 Nano Low"
+    },
+    "gpt-5.4-nano-medium": {
+      "display_name": "GPT-5.4 Nano",
+      "cli_label": "GPT-5.4 Nano"
+    },
+    "gpt-5.4-nano-high": {
+      "display_name": "GPT-5.4 Nano High",
+      "cli_label": "GPT-5.4 Nano High"
+    },
+    "gpt-5.4-nano-xhigh": {
+      "display_name": "GPT-5.4 Nano Extra High",
+      "cli_label": "GPT-5.4 Nano Extra High"
+    },
+    "claude-4.5-sonnet": {
+      "display_name": "Claude Sonnet 4.5",
+      "cli_label": "Claude Sonnet 4.5"
+    },
+    "claude-4.5-sonnet-thinking": {
+      "display_name": "Claude Sonnet 4.5 Thinking",
+      "cli_label": "Claude Sonnet 4.5 Thinking"
+    },
+    "gpt-5.1-low": {
+      "display_name": "GPT-5.1 Low",
+      "cli_label": "GPT-5.1 Low"
+    },
+    "gpt-5.1": {
+      "display_name": "GPT-5.1",
+      "cli_label": "GPT-5.1"
+    },
+    "gpt-5.1-high": {
+      "display_name": "GPT-5.1 High",
+      "cli_label": "GPT-5.1 High"
+    },
+    "gemini-3-flash": {
+      "display_name": "Gemini 3 Flash",
+      "cli_label": "Gemini 3 Flash"
+    },
+    "gemini-3.5-flash": {
+      "display_name": "Gemini 3.5 Flash",
+      "cli_label": "Gemini 3.5 Flash"
+    },
+    "claude-4-sonnet": {
+      "display_name": "Claude Sonnet 4",
+      "cli_label": "Claude Sonnet 4"
+    },
+    "claude-4-sonnet-thinking": {
+      "display_name": "Claude Sonnet 4 Thinking",
+      "cli_label": "Claude Sonnet 4 Thinking"
+    },
+    "gpt-5-mini": {
+      "display_name": "GPT-5 Mini",
+      "cli_label": "GPT-5 Mini"
+    },
+    "kimi-k3-low": {
+      "display_name": "Kimi K3 Low",
+      "cli_label": "Kimi K3 Low"
+    },
+    "kimi-k3-high": {
+      "display_name": "Kimi K3 High",
+      "cli_label": "Kimi K3 High"
+    },
+    "kimi-k3-max": {
+      "display_name": "Kimi K3",
+      "cli_label": "Kimi K3"
+    },
+    "kimi-k2.7-code": {
+      "display_name": "Kimi K2.7 Code",
+      "cli_label": "Kimi K2.7 Code"
+    },
+    "glm-5.2-high": {
+      "display_name": "GLM 5.2",
+      "cli_label": "GLM 5.2"
+    },
+    "glm-5.2-max": {
+      "display_name": "GLM 5.2 Max",
+      "cli_label": "GLM 5.2 Max"
+    }
+  },
+  "runtime_label_source": "Native Cursor CLI 2026.09.18 system/init events on CE, 2026-11-13: the listed 1M slug runs at Cursor's 300K default context on these accounts (maxMode/context overrides are reset by the client)"
+}

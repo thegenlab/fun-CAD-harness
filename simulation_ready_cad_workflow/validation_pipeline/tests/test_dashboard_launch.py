@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from importlib.util import find_spec
 import http.client
 import json
 import os
@@ -22,6 +23,7 @@ from simulation_ready_cad_workflow.validation_pipeline.dashboard import cli, lau
 from simulation_ready_cad_workflow.validation_pipeline.dashboard import server as server_module
 from simulation_ready_cad_workflow.validation_pipeline.dashboard.server import DashboardHandler, DashboardServer
 
+from ..slim_harness import bench_setup, cli as harness_cli, host_mode
 from .test_dashboard_changes import _dashboard
 
 
@@ -32,16 +34,34 @@ AUTH = {"X-Human-Decision-Capability": TOKEN, "Content-Type": "application/json"
 
 def _workspace(root: Path) -> None:
     (root / ".runtime_runs" / "projects").mkdir(parents=True)
+    bench = root / "benchmark_templates"
+    for name in ("families", "requirements", "prompts"):
+        (bench / name).mkdir(parents=True)
+    (bench / "families" / "BM01.py").write_text("# family\n", encoding="utf-8")
+    (bench / "requirements" / "BM01.json").write_text("{}", encoding="utf-8")
+    (bench / "prompts" / "BM01.txt").write_text("Build a hinged toolbox.", encoding="utf-8")
+    (bench / "prompts" / "catalog.json").write_text(json.dumps({"families": [{
+        "family_id": "BM01", "title_en": "Hinged toolbox", "language": "en", "version": "1",
+        "prompt_file": "benchmark_templates/prompts/BM01.txt", "task_ids": ["BM01-F01"]}]}), encoding="utf-8")
 
 
 @contextmanager
-def _launch_server():
+def _launch_server(*, sandbox=True):
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary).resolve()
         _workspace(root)
-        with mock.patch.object(launcher, "CODE_ROOT", root), mock.patch.dict(
-            os.environ, {"SIMREADY_CAD_PYTHON": CAD_PYTHON}
-        ), _dashboard(root) as server:
+        home = root / "installation"
+        home.mkdir()
+        (home / "setup.json").write_text(json.dumps({"agents": {
+            name: {"client": client} for name, client in bench_setup.AGENTS.items()}}), encoding="utf-8")
+        env = {"SIMREADY_CAD_PYTHON": CAD_PYTHON, "FUNCAD_HOME": str(home), "CODEX_HOME": str(root / "codex")}
+        if sandbox:
+            config = home / "runtime.json"
+            config.write_text("{}", encoding="utf-8")
+            env["CADHARNESS_SANDBOX_CONFIG"] = str(config)
+        with mock.patch.object(launcher, "CODE_ROOT", root), mock.patch.dict(os.environ, env), _dashboard(root) as server:
+            if not sandbox:
+                os.environ.pop("CADHARNESS_SANDBOX_CONFIG", None)
             server.launch_enabled = True
             server.launch_limit = 1
             server.human_decision_capability = TOKEN
@@ -134,7 +154,10 @@ class LaunchCreateTest(unittest.TestCase):
             self.assertIs(process.kwargs["stdin"], subprocess.DEVNULL)
             self.assertIs(process.kwargs["stderr"], subprocess.STDOUT)
             self.assertEqual(process.kwargs["stdout"].name, str(launch / "launch.log"))
-            self.assertTrue(process.kwargs["start_new_session"])
+            if os.name == "nt":
+                self.assertTrue(process.kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP)
+            else:
+                self.assertTrue(process.kwargs["start_new_session"])
             env = process.kwargs["env"]
             self.assertEqual(env["PYTHONPATH"].split(os.pathsep)[0], str(root))
             self.assertFalse([key for key in env if key.startswith(("SIMREADY_CONSTRUCTION_", "SIMREADY_TRAJECTORY_"))])
@@ -144,13 +167,47 @@ class LaunchCreateTest(unittest.TestCase):
             self.assertAlmostEqual(record["create_time"], psutil.Process().create_time(), places=2)
             self.assertEqual(record["kind"], "create")
 
-    def test_free_mode_rules_are_validated_before_spawning(self) -> None:
+    def test_benchmark_and_custom_launch_argv(self) -> None:
+        with _launch_server() as (root, server), _popen() as calls:
+            status, payload = _call(server, "POST", "/api/launch", {
+                "mode": "benchmark", "project": "bench", "family": "BM01", "model": "gpt-test",
+                "reviewer_provider": "codex", "reviewer_model": "gpt-review", "reviewer_reasoning": "low",
+            }, AUTH)
+            self.assertEqual(status, 200, payload)
+            self.assertEqual(calls[0].argv[calls[0].argv.index("--worker-provider"):], [
+                "--worker-provider", "codex", "--model", "gpt-test", "--reasoning", "high",
+                "create", "--mode", "benchmark", "--project", "bench", "--construction", "--template", "BM01",
+                "--reviewer-provider", "codex", "--reviewer-model", "gpt-review", "--reviewer-reasoning", "low",
+            ])
+        with _launch_server() as (root, server), _popen() as calls:
+            status, payload = _call(server, "POST", "/api/launch", {
+                "mode": "custom", "project": "variant", "family": "BM01", "model": "gpt-test",
+                "custom": {"notes": "wider lid", "allow_equivalent_models": True, "unlimited_time": False, "experiment_arm": ""},
+            }, AUTH)
+            self.assertEqual(status, 200, payload)
+            [launch] = list((root / ".runtime_runs/dashboard_launches").iterdir())
+            config = launch / "custom-config.json"
+            self.assertEqual(json.loads(config.read_text(encoding="utf-8")),
+                             {"allow_equivalent_models": True, "notes": "wider lid"})
+            self.assertEqual(calls[0].argv[calls[0].argv.index("create"):], [
+                "create", "--mode", "custom", "--project", "variant", "--construction", "--template", "BM01", "--custom-config", str(config)])
+            self.assertFalse((launch / "task.md").exists())
+
+    def test_mode_rules_and_custom_keys_are_validated_before_spawning(self) -> None:
         cases = [
             ({"mode": "free", "project": "p"}, "LAUNCH_TASK_REQUIRED"),
             ({"mode": "free", "project": "p", "task": "   "}, "LAUNCH_TASK_REQUIRED"),
+            ({"mode": "free", "project": "p", "task": "x", "family": "BM01"}, "LAUNCH_MODE_FIELDS"),
+            ({"mode": "benchmark", "project": "p"}, "LAUNCH_FAMILY_INVALID"),
+            ({"mode": "benchmark", "project": "p", "family": "BM99"}, "LAUNCH_FAMILY_INVALID"),
+            ({"mode": "benchmark", "project": "p", "family": "BM01", "task": "changed"}, "LAUNCH_MODE_FIELDS"),
+            ({"mode": "benchmark", "project": "p", "family": "BM01", "custom": {"notes": "x"}}, "LAUNCH_MODE_FIELDS"),
+            ({"mode": "custom", "project": "p", "family": "BM01"}, "LAUNCH_CUSTOM_REQUIRED"),
+            ({"mode": "custom", "project": "p", "family": "BM01", "custom": {"unlimited_time": False}}, "LAUNCH_CUSTOM_REQUIRED"),
+            ({"mode": "custom", "project": "p", "family": "BM01", "custom": {"template_override": "x.py"}}, "LAUNCH_CUSTOM_INVALID"),
+            ({"mode": "custom", "project": "p", "family": "BM01", "custom": {"experiment_arm": "Z"}}, "LAUNCH_CUSTOM_INVALID"),
+            ({"mode": "custom", "project": "p", "family": "BM01", "custom": {"experiment_arm": "A"}, "task": "x"}, "LAUNCH_MODE_FIELDS"),
             ({"mode": "solo", "project": "p", "task": "x"}, "LAUNCH_MODE_UNAVAILABLE"),
-            ({"mode": "benchmark", "project": "p", "task": "x"}, "LAUNCH_MODE_UNAVAILABLE"),
-            ({"mode": "free", "project": "p", "task": "x", "family": "BM01"}, "LAUNCH_FIELD_UNKNOWN"),
             ({"mode": "free", "project": "../p", "task": "x"}, "LAUNCH_PROJECT_INVALID"),
             ({"mode": "free", "project": " p", "task": "x"}, "LAUNCH_PROJECT_INVALID"),
             ({"mode": "free", "project": "p", "task": "x", "budget_hours": 4}, "LAUNCH_FIELD_INVALID"),
@@ -166,6 +223,18 @@ class LaunchCreateTest(unittest.TestCase):
                     self.assertEqual((status, payload.get("error")), (400, code), payload)
             self.assertEqual(calls, [])
             self.assertFalse((root / ".runtime_runs/dashboard_launches").exists())
+
+    def test_benchmark_modes_are_unavailable_without_benchmark_data(self) -> None:
+        with _launch_server() as (root, server), _popen() as calls, mock.patch.object(launcher, "_checks", return_value={"ready": True, "items": []}):
+            for name in ("families", "prompts"):
+                for path in (root / "benchmark_templates" / name).iterdir():
+                    path.unlink()
+                (root / "benchmark_templates" / name).rmdir()
+            status, payload = _call(server, "POST", "/api/launch", {"mode": "benchmark", "project": "p", "family": "BM01"}, AUTH)
+            self.assertEqual((status, payload["error"]), (400, "LAUNCH_MODE_UNAVAILABLE"))
+            status, options = _call(server, "GET", "/api/launch/options")
+            self.assertEqual((status, options["modes"], options["families"]), (200, ["free"], []))
+            self.assertEqual(calls, [])
 
     def test_existing_project_is_never_relaunched(self) -> None:
         with _launch_server() as (root, server), _popen() as calls:
@@ -219,7 +288,7 @@ class LaunchRequestGuardTest(unittest.TestCase):
     def test_launch_routes_are_absent_unless_enabled(self) -> None:
         with _launch_server() as (root, server), _popen() as calls:
             server.launch_enabled = False
-            for path in ("/launch", "/api/launch/options", "/api/launch/prompt", "/api/launch/status?project=demo"):
+            for path in ("/launch", "/api/launch/options", "/api/launch/prompt?family=BM01", "/api/launch/status?project=demo"):
                 self.assertEqual(_call(server, "GET", path)[0], 404, path)
             for path in ("/api/launch", "/api/launch/stop", "/api/launch/resume"):
                 self.assertEqual(_call(server, "POST", path, self.BODY, AUTH)[0], 404, path)
@@ -312,25 +381,86 @@ class LaunchControlTest(unittest.TestCase):
 
 
 class LaunchOptionsTest(unittest.TestCase):
-    def test_options_and_examples(self) -> None:
+    @unittest.skipUnless(find_spec("benchmark_templates.prompts"), "The FunCADBench prompt loader is not part of this distribution")
+    def test_options_prompt_and_examples(self) -> None:
         with _launch_server() as (root, server), mock.patch.object(launcher, "_checks", return_value={"ready": False, "items": []}):
             (root / "examples/tasks").mkdir(parents=True)
             (root / "examples/tasks/gripper.md").write_text("Design a gripper.", encoding="utf-8")
             status, options = _call(server, "GET", "/api/launch/options")
             self.assertEqual(status, 200)
             self.assertIsNone(options["unavailable"])
-            self.assertEqual(options["modes"], ["free"])
-            self.assertNotIn("families", options)
+            self.assertEqual(options["modes"], ["benchmark", "free", "custom"])
+            self.assertEqual(options["families"], [{"id": "BM01", "title": "Hinged toolbox"}])
             self.assertEqual(options["examples"], [{"name": "gripper", "title": "Gripper", "text": "Design a gripper."}])
             providers = {item["id"]: item for item in options["providers"]}
             self.assertEqual(providers["codex"]["default_reasoning"], "high")
             self.assertNotIn("cursor_cli", providers)
-            self.assertTrue(providers["cursor"]["experimental"])
+            self.assertFalse(providers["cursor"]["experimental"])
             self.assertEqual(options["budget_hours"], [1, 2, 3, 5, 8, 12])
             self.assertEqual([tier["id"] for tier in options["tiers"]], ["light", "medium", "high"])
             self.assertIn(options["execution"]["mode"], {"formal", "local", "container", None})
             self.assertEqual(options["checks"], {"ready": False, "items": []})
-            self.assertEqual(_call(server, "GET", "/api/launch/prompt")[0], 404)
+            status, prompt = _call(server, "GET", "/api/launch/prompt?family=BM01")
+            self.assertEqual((status, prompt["text"]), (200, "Build a hinged toolbox."))
+            self.assertEqual(_call(server, "GET", "/api/launch/prompt?family=../x")[0], 404)
+
+    def test_installed_client_is_used_by_the_create_parser(self) -> None:
+        with _launch_server() as (root, server), _popen() as calls:
+            agents = {"claude-code": {"client": "claude", "cli": str(root / "cli/claude"), "cli_version": "1"},
+                      "oracle": {"client": "oracle"}}
+            with mock.patch.object(bench_setup, "installed", return_value={"agents": agents}), \
+                    mock.patch.object(launcher.shutil, "which", return_value=None), \
+                    mock.patch.object(launcher, "_checks", return_value={"ready": True, "items": []}):
+                status, options = _call(server, "GET", "/api/launch/options")
+                self.assertEqual((status, [p["id"] for p in options["providers"]]), (200, ["claude"]))
+                self.assertFalse(options["providers"][0]["experimental"])
+                body = {"mode": "free", "project": "demo", "task": "Design a crank.", "provider": "claude"}
+                for provider in ("oracle", "claude_code", "codex"):
+                    self.assertEqual(_call(server, "POST", "/api/launch", {**body, "provider": provider}, AUTH)[0], 400)
+                self.assertEqual(_call(server, "POST", "/api/launch", body, AUTH)[0], 200)
+            argv = calls[0].argv
+            with mock.patch.object(harness_cli, "start", return_value={"status": "READY"}) as start:
+                self.assertEqual(harness_cli.main(argv[argv.index(launcher.MODULE) + 1:]), 0)
+            self.assertEqual(start.call_args.args, (root, "demo", body["task"]))
+            self.assertEqual((start.call_args.kwargs["worker_provider"], start.call_args.kwargs["mode"]), ("claude", "free"))
+
+    def test_path_discovery_and_an_installation_with_no_creation_agents(self) -> None:
+        with _launch_server() as (root, server), mock.patch.object(launcher, "_checks", return_value={}), \
+                mock.patch.object(launcher.shutil, "which", side_effect=lambda name: name if name == "cursor-agent" else None):
+            with mock.patch.object(bench_setup, "installed", return_value=None):
+                status, options = _call(server, "GET", "/api/launch/options")
+                self.assertEqual((status, [p["id"] for p in options["providers"]]), (200, ["cursor"]))
+                request = launcher.validate(root, {"mode": "free", "project": "p", "task": "Build a crank."})
+                self.assertEqual((request["provider"], request["reviewer_provider"]), ("cursor", "cursor"))
+            with mock.patch.object(bench_setup, "installed", return_value={"agents": {"oracle": {"client": "oracle"}}}):
+                self.assertEqual(_call(server, "GET", "/api/launch/options")[1]["providers"], [])
+                status, error = _call(server, "POST", "/api/launch", {"mode": "free", "project": "p", "task": "Build."}, AUTH)
+                self.assertEqual((status, error["error"]), (409, "LAUNCH_NO_AGENT"))
+
+    def test_newly_installed_adapter_is_importable_by_dashboard_and_child(self) -> None:
+        from ..benchmark_sandbox import agent_adapter
+        with _launch_server() as (root, server), _popen() as calls, \
+                mock.patch.object(launcher, "_checks", return_value={}), mock.patch.object(sys, "path", list(sys.path)), \
+                mock.patch.dict(agent_adapter._registered):
+            self.assertEqual(_call(server, "GET", "/api/launch/options")[0], 200)
+            home = Path(os.environ["FUNCAD_HOME"])
+            modules = root / "adapter package"
+            modules.mkdir()
+            (modules / "dashboard_test_agent.py").write_text(
+                f"from {agent_adapter.__name__} import AgentAdapter\n"
+                "class Demo(AgentAdapter):\n    default_model = 'demo-model'\n", encoding="utf-8")
+            self.addCleanup(sys.modules.pop, "dashboard_test_agent", None)
+            spec = "dashboard_test_agent:Demo"
+            (home / "runtime.json").write_text(json.dumps({"clients": {"demo": {"adapter": spec}}}))
+            (home / "setup.json").write_text(json.dumps({"agents": {
+                "demo": {"client": "demo", "adapter": spec, "module_path": str(modules)}}}))
+            status, options = _call(server, "GET", "/api/launch/options")
+            self.assertEqual((status, [(p["id"], p["default_model"]) for p in options["providers"]]),
+                             (200, [("demo", "demo-model")]))
+            status, result = _call(server, "POST", "/api/launch", {
+                "mode": "free", "project": "design", "task": "Build a machine.", "provider": "demo"}, AUTH)
+            self.assertEqual(status, 200, result)
+            self.assertIn(str(modules), calls[0].kwargs["env"]["PYTHONPATH"].split(os.pathsep))
 
     def test_environment_checks_report_cli_and_login_state(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

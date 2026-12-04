@@ -1,4 +1,4 @@
-"""原声明环境导向恢复，不放宽正式实体连接校验。"""
+"""Original declared environment guidance recovery; does not relax the formal solid connection validation."""
 
 from pathlib import Path
 import copy, json, tempfile, unittest
@@ -28,7 +28,7 @@ class SourceFixtureJointTests(unittest.TestCase):
                     "anchor": [0, 0, -280],
                     "axis": [0, 0, 2],
                     "damping": 12.0,
-                    "description": "原测试环境防摆约束，非打印导轨",
+                    "description": "Original test environment anti-sway constraint, not a printed guide rail",
                     "region_a": {"points": [[0, 0, -80], [0, 0, -360]], "radius": 20},
                     "region_b": {"points": [[0, 0, -235], [0, 0, -325]], "radius": 45},
                 }
@@ -57,7 +57,7 @@ class SourceFixtureJointTests(unittest.TestCase):
         before_source = source.read_bytes()
         before_prepared = path.read_bytes()
         result = prepared_with_source_fixture_joint(
-            path, source, "load_guide", purpose="源操作说明明确负载环境防摆"
+            path, source, "load_guide", purpose="Source operating instructions explicitly state load environment anti-sway"
         )
         joint = result["joints"][0]
         self.assertEqual(joint["anchor"], [0.0, 0.0, -0.28])
@@ -82,7 +82,7 @@ class SourceFixtureJointTests(unittest.TestCase):
 
     def test_duplicate_or_nonprismatic_is_not_silently_reinterpreted(self):
         scene, prepared, source, path = self.data()
-        with self.assertRaisesRegex(ValueError, "用途"):
+        with self.assertRaisesRegex(ValueError, "purpose"):
             prepared_with_source_fixture_joint(path, source, "load_guide", purpose="")
         scene["joints"][0]["type"] = "revolute"
         source.write_text(json.dumps(scene))
@@ -94,7 +94,7 @@ class SourceFixtureJointTests(unittest.TestCase):
         source.write_text(json.dumps(scene))
         prepared["joints"] = [{"id": "load_guide"}]
         path.write_text(json.dumps(prepared))
-        with self.assertRaisesRegex(ValueError, "重复"):
+        with self.assertRaisesRegex(ValueError, "duplicate"):
             prepared_with_source_fixture_joint(
                 path, source, "load_guide", purpose="explicit source guide"
             )

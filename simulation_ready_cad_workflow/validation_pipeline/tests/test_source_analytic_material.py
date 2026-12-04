@@ -30,7 +30,7 @@ class SourceAnalyticMaterialTests(unittest.TestCase):
         return solids[0]
 
     def test_two_coaxial_followers_connected_above_do_not_bridge_air_gap(self):
-        # W12 同源结构：两根横向柱由立柱和上梁连成一个实体，轴向中间仍为空气。
+        # W12 Same-source structure: two transverse columns are joined into one solid by the upright and the upper beam, and the axial middle is still air.
         parts = [BRepPrimAPI_MakeBox(gp_Pnt(-26,-1,39),52,2,2).Solid()]
         for x in (-25,25):
             parts.append(BRepPrimAPI_MakeBox(gp_Pnt(x-1,-1,30),2,2,10).Solid())
@@ -46,7 +46,7 @@ class SourceAnalyticMaterialTests(unittest.TestCase):
                              capsule['proof']['interval_selection'])
 
     def test_successful_long_candidate_still_spans_hidden_source_material(self):
-        # 整轴中段被实体方套遮住，只剩两端圆柱面；完整原料仍应得到原长候选。
+        # The middle section of the whole shaft is hidden by the solid square sleeve, leaving only the two end cylindrical surfaces; the complete raw material should still yield the original-length candidate.
         cylinder = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(-28,0,30),gp_Dir(1,0,0)),2,56).Solid()
         collar = BRepPrimAPI_MakeBox(gp_Pnt(-22,-3,27),44,6,6).Solid()
         capsules = contained_axial_capsules(self.fused_solid([cylinder, collar]))

@@ -103,6 +103,23 @@ class KimiCliWorker(_TransportWorker):
                          executable=executable, session_id=session_id, disabled_features=disabled_features)
 
 
+class AdapterCliWorker(_TransportWorker):
+    """An agent CLI known only through its agent adapter (benchmark_sandbox/agent_adapter.py); sandbox only."""
+
+    def __init__(self, provider, model=None, reasoning_effort=None, executable=None,
+                 session_id=None, disabled_features: Sequence[str] | None = None):
+        if not model:
+            raise ValueError(f"Agent adapter {provider} has no default model; name one with --model")
+        self.provider, self.provider_label = provider, provider + " (agent adapter)"
+        # The adapter applies the effort, if its agent has one; it is never recorded as a CLI setting here.
+        self.requested_reasoning_effort = reasoning_effort
+        super().__init__(model=model, reasoning_effort=None, executable=executable or provider,
+                         session_id=session_id, disabled_features=disabled_features)
+
+    def _command(self, *args, **kwargs):
+        raise RuntimeError("An agent adapter's turns run only inside the installed sandbox")
+
+
 class ClaudeCodeWorker(_TransportWorker):
     """Original Claude Code CLI; supported only through the formal CPU sandbox."""
 

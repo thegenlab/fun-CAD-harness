@@ -122,7 +122,7 @@ class ConstructionWorkflowTests(unittest.TestCase):
             with self.subTest(additional=additional), \
                  patch(PREFIX+'cli.start',return_value={'status':'PASS'}) as launch, \
                  patch('sys.stdout',new_callable=io.StringIO):
-                main(['--workspace',str(self.workspace),'create','--project','separate_caps',
+                main(['--workspace',str(self.workspace),'create','--mode','free','--project','separate_caps',
                       '--brief',self.task,'--simulation-timeout','60',*additional])
             config=launch.call_args.kwargs['budget_config']
             self.assertEqual(config.audit_timeout_seconds,expected)
@@ -270,7 +270,7 @@ class ConstructionWorkflowTests(unittest.TestCase):
         with patch(PREFIX+'construction_supervisor.supervise_project',return_value={'status':'fixture'}) as supervised, \
              patch.object(SlimWorkflow,'run') as direct:
             main([str(project),'--workspace',str(self.workspace),'--one-revision'])
-        supervised.assert_called_once_with(self.workspace,project,executable='codex',one_revision=True)
+        supervised.assert_called_once_with(self.workspace,project,executable=None,one_revision=True,feedback_mode='full')
         direct.assert_not_called()
 
     def test_historical_workflow_cli_keeps_evaluation_single_revision(self):

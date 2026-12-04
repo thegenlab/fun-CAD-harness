@@ -75,7 +75,7 @@ class PhysicsResourceEntrypointTests(unittest.TestCase):
             stack.enter_context(patch.object(SlimWorkflow,"_motion",return_value=({},{})))
             finalizer=stack.enter_context(patch.object(SlimWorkflow,"_finish_validation",return_value={"status":"NEEDS_REVISION","issues":["Synthetic driver fixture; no mechanical acceptance"]}))
             stack.enter_context(patch(PREFIX+"physics_invocation.wait_for_observed_resources",return_value={"status":"ready","waited_seconds":0}))
-            stack.enter_context(patch(PREFIX+"workflow.run_bounded_subprocess",side_effect=runner))
+            stack.enter_context(patch(PREFIX+"execution.run_compute",side_effect=runner))
             workflow=SlimWorkflow(self.workspace,self.project);workflow.budget_tracker._active_seconds=4.5
             result=workflow.run(one_revision=True)
         self.assertEqual("NEEDS_REVISION",result["status"],result)
@@ -93,7 +93,7 @@ class PhysicsResourceEntrypointTests(unittest.TestCase):
         def runner(command,**kwargs):
             calls.append(command[-1])
             raise BoundedSubprocessError("BOUNDED_SUBPROCESS_RSS","fixture RSS")
-        with patch(PREFIX+"author_tools.prepare_geometry",return_value=self.geometry()),patch(PREFIX+"author_tools.compile_scene",return_value=scene),patch(PREFIX+"author_tools.audit_motion",return_value={"passed":True}),patch(PREFIX+"physics_invocation.wait_for_observed_resources",return_value={"status":"ready","waited_seconds":0}),patch(PREFIX+"author_tools.run_bounded_subprocess",side_effect=runner):
+        with patch(PREFIX+"author_tools.prepare_geometry",return_value=self.geometry()),patch(PREFIX+"author_tools.compile_scene",return_value=scene),patch(PREFIX+"author_tools.audit_motion",return_value={"passed":True}),patch(PREFIX+"physics_invocation.wait_for_observed_resources",return_value={"status":"ready","waited_seconds":0}),patch(PREFIX+"execution.run_compute",side_effect=runner):
             result=run_tool("simulate",self.project/"runs/r01/design/scene.json",workspace=self.workspace)
         self.assertEqual("RESOURCE_POLICY_REQUIRED",result["status"],result)
         self.assertEqual(4,len(calls));self.assertEqual(4,len(set(calls)))
@@ -139,8 +139,8 @@ print(json.dumps({'type':'turn.completed','usage':{}}))
             writer.append({"time_s":0},{"time_s":0})
             writer.handles.close()
             raise BoundedSubprocessError("BOUNDED_SUBPROCESS_TIMEOUT","fixture")
-        with budget:
-            result=run_physics_attempts(workspace=self.workspace,project=self.project,folder=folder,scene=scene,test=scene["tests"][0],chrono_python=sys.executable,budget=budget,timeout_seconds=.3,runner=runner)
+        with budget, patch(PREFIX+"execution.run_compute",side_effect=runner):
+            result=run_physics_attempts(workspace=self.workspace,project=self.project,folder=folder,scene=scene,test=scene["tests"][0],chrono_python=sys.executable,budget=budget,timeout_seconds=.3)
         self.assertEqual("SIMULATION_TIMEOUT",result["status"])
         self.assertEqual(1,result["readable_prefixes"][0]["confirmed_samples"])
         self.assertEqual("UNVERIFIED_PREFIX",result["readable_prefixes"][0]["status"])

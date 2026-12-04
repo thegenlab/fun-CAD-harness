@@ -1,0 +1,11 @@
+{
+  "accepted_case": "cpu_cursor_readback_20260930_r02",
+  "accepted_public_preflight": "cpu_guest_preflight_20260930_r01",
+  "unchanged_copies": [
+    {
+      "name": "build_initramfs.py",
+      "sha256": "ad21081562d0eb318fbdd08f8fd11f93f6c4a7986e2a28f462c555f26c32c2d9"
+    }
+  ],
+  "host_runner": "Generalizes the accepted CPU strict SRT TCG handoff; generic task completion replaces artifact readback criteria."
+}

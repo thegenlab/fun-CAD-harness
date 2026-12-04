@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
+from importlib.util import find_spec
 import io
 import json
 import os
@@ -21,6 +22,7 @@ from ..cold_start.worker_factory import (
     normalize_worker_provider,
 )
 from ..slim_harness import cli
+from ..slim_harness import host_mode
 from ..slim_harness.cli import create_project, start
 from ..slim_harness.construction import worker_for
 from ..slim_harness.construction_budget import BudgetConfig, initialize_budget
@@ -47,8 +49,6 @@ def head(schema=RESPONSE_SCHEMA, model=DEFAULT_CLAUDE_CODE_MODEL, effort="high")
 def sandbox(*roots):
     value = {"enabled": True, "failIfUnavailable": True, "autoAllowBashIfSandboxed": True,
              "allowUnsandboxedCommands": False}
-    if sys.platform.startswith("linux"):
-        value["network"] = {"allowAllUnixSockets": True}
     if roots:
         value["filesystem"] = {"allowWrite": [str(root) for root in roots]}
     return ["--permission-mode", "acceptEdits", "--settings", json.dumps({"sandbox": value})]
@@ -72,24 +72,31 @@ def success(session="exact-session", structured=ANSWER):
     )
 
 
+# "claude" is another name for "claude_code" except where the formal sandbox's own
+# Claude Code client is installed; there it names that client instead.
+ALIAS = "claude_code" if find_spec(
+    "simulation_ready_cad_workflow.validation_pipeline.benchmark_sandbox.claude_cpu") is not None else "claude"
+
+
 class ClaudeCodeFactoryTests(unittest.TestCase):
+    @patch.object(host_mode, "native_windows", lambda: False)
     def test_aliases_defaults_and_cli_choices_select_claude_code(self) -> None:
-        self.assertEqual("claude_code", normalize_worker_provider("claude"))
+        self.assertEqual("claude_code", normalize_worker_provider(ALIAS))
         self.assertIn("claude_code", WORKER_PROVIDERS)
         self.assertIn("claude", WORKER_PROVIDERS)
-        self.assertEqual(DEFAULT_CLAUDE_CODE_MODEL, default_worker_model("claude"))
+        self.assertEqual(DEFAULT_CLAUDE_CODE_MODEL, default_worker_model(ALIAS))
         # The reviewer executable falls back to "codex" when the providers differ.
         self.assertEqual("claude", default_worker_executable("claude_code", "codex"))
-        self.assertEqual("/fake/claude", default_worker_executable("claude", "/fake/claude"))
-        worker = create_worker(provider="claude", reasoning_effort="ultra")
+        self.assertEqual("/fake/claude", default_worker_executable(ALIAS, "/fake/claude"))
+        worker = create_worker(provider=ALIAS, reasoning_effort="ultra")
         self.assertIsInstance(worker, ClaudeCodeWorker)
         self.assertEqual(("claude", DEFAULT_CLAUDE_CODE_MODEL, "ultra", "max"),
                          (worker.executable, worker.model, worker.reasoning_effort, worker.effort))
         with tempfile.TemporaryDirectory() as directory, patch.object(cli, "start", return_value={"status": "ready"}) as started, \
                 redirect_stdout(io.StringIO()):
-            cli.main(["--workspace", directory, "--worker-provider", "claude", "create", "--mode", "free",
+            cli.main(["--workspace", directory, "--worker-provider", ALIAS, "create", "--mode", "free",
                       "--project", "machine", "--brief", "A slider must move.", "--reviewer-provider", "claude_code"])
-        self.assertEqual(("claude", "claude_code"), (started.call_args.kwargs["worker_provider"],
+        self.assertEqual((ALIAS, "claude_code"), (started.call_args.kwargs["worker_provider"],
                                                      started.call_args.kwargs["reviewer_provider"]))
 
     def test_create_persists_claude_code_provider_and_default_model(self) -> None:
@@ -100,7 +107,7 @@ class ClaudeCodeFactoryTests(unittest.TestCase):
                        return_value={"status": "ready"}), \
                     patch("simulation_ready_cad_workflow.validation_pipeline.slim_harness.construction_supervisor.supervise_project",
                           return_value={"status": "ready"}):
-                start(workspace, "claude-machine", "A slider must move.", worker_provider="claude")
+                start(workspace, "claude-machine", "A slider must move.", worker_provider=ALIAS)
             request = json.loads((workspace / ".runtime_runs/projects/claude-machine/workflow.json").read_text())["request"]
         self.assertEqual("claude_code", request["worker_provider"])
         self.assertEqual(DEFAULT_CLAUDE_CODE_MODEL, request["model"])
@@ -108,6 +115,8 @@ class ClaudeCodeFactoryTests(unittest.TestCase):
 
 class ClaudeCodeWorkerTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.object(host_mode, "native_windows", return_value=False))
+        self.enterContext(patch("simulation_ready_cad_workflow.validation_pipeline.cold_start.cursor_worker.ProcessContainment"))
         invocation = patch("simulation_ready_cad_workflow.validation_pipeline.cold_start.cursor_worker.cli_command",
                            side_effect=lambda command: command)
         invocation.start()
@@ -158,17 +167,6 @@ class ClaudeCodeWorkerTests(unittest.TestCase):
             worker.run_turn(project / "runs/r01/design", "fixture", project / "worker_turns/t002_author", 1)
         self.assertEqual(run.call_args.args[0], head(effort="max") + ["--permission-mode", "bypassPermissions",
                          "--add-dir", str(project.resolve()), "--add-dir", str(tools)])
-
-    def test_only_linux_sandbox_allows_unix_sockets(self) -> None:
-        # Recorded on Ubuntu 24.04: without this every sandboxed command failed with
-        # "apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted ...)".
-        for platform, expected in (("linux", {"allowAllUnixSockets": True}), ("darwin", None)):
-            with self.subTest(platform=platform), patch.object(sys, "platform", platform), \
-                    patch("subprocess.Popen", side_effect=success()) as run:
-                ClaudeCodeWorker().run_turn(self.root, "work", self.root / platform, 10)
-                command = run.call_args.args[0]
-                settings = json.loads(command[command.index("--settings") + 1])
-                self.assertEqual(expected, settings["sandbox"].get("network"))
 
     def test_review_is_read_only_ephemeral_and_preserves_author_session(self) -> None:
         worker = ClaudeCodeWorker(model="explicit-model", session_id="author-session", reasoning_effort="medium")

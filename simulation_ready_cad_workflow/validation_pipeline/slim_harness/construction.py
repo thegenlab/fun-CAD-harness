@@ -12,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import host_mode
 from .construction_budget import ProjectBudget
 
 
@@ -68,21 +69,29 @@ def policy_prompt(project):
     budget=budget_for(project)
     if budget is None:return ''
     state=budget.snapshot();config=state['config']
-    from .construction_limits import simulation_time_steps
-    steps=simulation_time_steps(config["simulation_timeout_seconds"])
     from .project_isolation import CODE_ROOT
     root=Path(project).parents[2]
     pythonpath=str(CODE_ROOT)
     if (root/'.runtime_runs/python_deps').is_dir():pythonpath+=os.pathsep+str(root/'.runtime_runs/python_deps')
+    module = "simulation_ready_cad_workflow.validation_pipeline.slim_harness"
+    project_name = Path(project).name
+    # Configured Windows workspaces send this prefix into a Linux sandbox.
+    if host_mode.unsandboxed(root):
+        def quote(value):
+            return "'" + str(value).replace("'", "''") + "'"
+        prefix = f"$env:PYTHONPATH={quote(pythonpath)}; & {quote(sys.executable)} -m {module} --workspace {quote(root)}"
+        project_name = quote(project_name)
+    else:
+        prefix = f"PYTHONPATH={pythonpath} {sys.executable} -m {module} --workspace {root}"
     prompt = (
         '\nBENCHMARK CONSTRUCTION MODE (not frozen benchmark evaluation).\n'
-        f'Exact CLI prefix from any working directory: PYTHONPATH={pythonpath} {sys.executable} -m simulation_ready_cad_workflow.validation_pipeline.slim_harness --workspace {root} . '
-        f'Budget query: append budget status --project {Path(project).name}. '
+        # Backticks delimit the prefix: a bare trailing period was being run as a CLI argument.
+        f'Exact CLI prefix from any working directory: `{prefix}`. '
+        f'Budget query: append `budget status --project {project_name}`. '
         f'Effective project budget remaining: {state["remaining_seconds"]:.1f}s. Strategy: {state["strategy_tier"]}. '
         f'Maximum {config["max_tasks"]} mechanical task groups and {config["max_tests"]} scene tests; '
-        +(f'each simulation has a HARD {steps[0]:g}s wall timeout. ' if len(steps)==1 else
-          f'a simulation still running at {steps[0]:g}s is extended to '+' and then '.join(f'{step:g}s' for step in steps[1:])+', its HARD wall timeout. ')+
-        'A simulation command you wait on is not charged to this budget; work you do while a background simulation runs is charged, as is all other author, reviewer, tool and Harness work; use budget status before costly work. '
+        f'each simulation has a HARD {config["simulation_timeout_seconds"]}s wall timeout. '
+        'Every author/reviewer/tool invocation shares this budget; use budget status before costly work. '
         'Build a recognizable complete minimum asset early, then test all core functions. '
         'In construction_plan.json identify mandatory core functions/numbers, permitted test adjustments and supported physical abstractions. '
         'Keep source CAD detail, but group components with no relative motion into rigid bodies and retain only function-relevant contacts. '
@@ -126,6 +135,9 @@ def revision_choices(project,result):
 
 def worker_for(project,worker):
     """Attach shared accounting without changing frozen/legacy worker callers."""
+    from .modes import settings, arm_of
+    if arm_of(settings(project)):
+        return worker
     if budget_for(project) is not None and construction_requested(project):
         worker.construction_project=Path(project)
     return worker
@@ -141,6 +153,9 @@ def author_turn_timeout(project,default_seconds=1800):
     budget=budget_for(project)
     if budget is None or not construction_requested(project):
         return default_seconds
+    from .modes import settings, arm_of
+    if arm_of(settings(project)):
+        return max(1.0, budget.check_available()["work_remaining_seconds"])
     from .test_coverage import unvisited,planned_tests,FirstPassReserveReached
     snap=budget.check_available()
     tests=planned_tests(project)

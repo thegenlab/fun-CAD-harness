@@ -1,0 +1,28 @@
+{
+  "status": "pending_root_review_for_separate_hpc_turn",
+  "client_version": "2026.09.18-9a7762b",
+  "client_entry": "/opt/cursor/index.js",
+  "mode": "original_print_no_positional_prompt",
+  "source_order_reviewed": true,
+  "source_references": [
+    "cursor-linux18-audit/7021.index.js: runChat onboarding getAllCredentials before build-prompt",
+    "cursor-linux18-audit/3233.index.js: build-prompt awaits stdin EOF before runAgent"
+  ],
+  "stdin_delivery": "harmless_newline_queued_before_spawn; hold_EOF; append_prompt_only_after_known_gates",
+  "release_conditions": [
+    "normal_account_expiry_covers_short_run",
+    "sole_temporary_account_open_and_close_observed",
+    "controller_owned_stdin_prefix_consumed_while_EOF_open",
+    "trusted_unlink_complete",
+    "account_directory_still_readonly",
+    "immutable_hook_and_project_controls_passed"
+  ],
+  "local_actual_tool_turn_passed": false,
+  "local_actual_tool_turn_receipt": null,
+  "process_memory_boundary": "unverified",
+  "overall_credential_isolation_accepted": false,
+  "readiness_marker_required": false,
+  "cache_attestation_claimed": false,
+  "blocked_process_memory_investigation_requested": false,
+  "local_actual_tool_turn_dependency": "Informational; root may separately authorize the bounded HPC turn after reviewing this bundle"
+}

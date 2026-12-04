@@ -1,7 +1,7 @@
-"""公共任务接口：模板定动作和判据，独立绑定文件接入真实 PyChrono 模型。
+"""Common task interface: the template defines the actions and criteria, and an independent binding file connects to the real PyChrono model.
 
-这里不创建某一款机械，不让 judge 修改测试判据。所有家族调用同一个执行器。
-结果只表示本轮声明任务的观测与判定，不是正式 Harness 认证。
+No particular machine is created here, and the judge is not allowed to modify the test criteria. All families call the same executor.
+The result only represents the observation and judgment of the task declared in this round; it is not a formal Harness certification.
 """
 
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ from simulation_ready_cad_workflow.validation_pipeline.slim_harness.measurements
     evaluate,
 )
 
-# 原有闹钟原型的物理对象接口继续用于真实模型；家族模板只需要下面六个类型。
+# The physical object interface of the original alarm clock prototype continues to be used for real models; a family template only needs the six types below.
 NativeModel = native.NativeModel
 Signal = native.Signal
 Actuator = native.Actuator
@@ -42,27 +42,27 @@ class Parameter:
         value = values.get(self.name, self.default)
         if value is None:
             raise ValueError(
-                f"协议参数未填写：{self.name}（{self.description}，{self.unit}）"
+                f"Protocol parameter not filled in: {self.name}({self.description}, {self.unit})"
             )
         if self.choices is not None:
             if value not in self.choices:
-                raise ValueError(f"{self.name} 必须属于 {self.choices}")
+                raise ValueError(f"{self.name} must belong to {self.choices}")
             return value
         if (
             not isinstance(value, (int, float))
             or isinstance(value, bool)
             or not math.isfinite(value)
         ):
-            raise ValueError(f"{self.name} 必须为有限数值")
+            raise ValueError(f"{self.name} must be a finite number")
         if self.minimum is not None and value < self.minimum:
-            raise ValueError(f"{self.name} 小于允许下限")
+            raise ValueError(f"{self.name} is below the allowed lower limit")
         if self.maximum is not None and value > self.maximum:
-            raise ValueError(f"{self.name} 大于允许上限")
+            raise ValueError(f"{self.name} is above the allowed upper limit")
         return value
 
 
 class ProtocolValues(Mapping):
-    """只校验选定变体实际读取的参数，未选可选功能不索要额外字段。"""
+    """Only the parameters actually read by the selected variant are validated; unselected optional features do not require extra fields."""
 
     def __init__(self, parameters, values):
         self.parameters = {p.name: p for p in parameters}
@@ -85,7 +85,7 @@ class ProtocolValues(Mapping):
 
 @dataclass(frozen=True)
 class Action:
-    # 一条正常操作，不是强制运动轨迹；实际力度始终有上限。
+    # A normal operation, not a forced motion trajectory; the actual force magnitude always has an upper limit.
     port: str
     start_s: float
     end_s: float
@@ -126,12 +126,12 @@ class Check:
     task_ids: tuple[str, ...]
     expression: str
     description: str
-    evidence: str = "physics"  # manual 为题面明确要求的实物检查；不伪造原生信号
+    evidence: str = "physics"  # manual is a physical check explicitly required by the problem statement; no native signal is faked
 
     def __post_init__(self):
         if self.evidence != "physics":
             return
-        # 只归一window/after/before的时间常量，力、角度、长度阈值一律不动。
+        # Only the time constants of window/after/before are normalized; force, angle and length thresholds are never touched.
         tree = ast.parse(self.expression, mode="eval")
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -163,7 +163,7 @@ class Check:
         }
 
     def boundaries(self):
-        # 自动识别 window/after/before 中的固定时刻，保证这些边界有真实求解样本。
+        # Automatically identifies the fixed instants in window/after/before, ensuring real solver samples exist at these boundaries.
         if self.evidence == "manual":
             return set()
         result = set()
@@ -213,10 +213,10 @@ class Template:
 
     def validate(self):
         if not self.trials or not self.source_task_ids:
-            raise ValueError("模板必须有任务和可执行试验")
+            raise ValueError("A template must have tasks and executable trials")
         ids = [trial.id for trial in self.trials]
         if len(ids) != len(set(ids)):
-            raise ValueError("试验 ID 重复")
+            raise ValueError("Duplicate trial ID")
         covered = set()
         for trial in self.trials:
             if (
@@ -224,34 +224,34 @@ class Template:
                 or trial.duration_s <= 0
                 or not trial.checks
             ):
-                raise ValueError(f"{trial.id} 缺少正时长或判据")
+                raise ValueError(f"{trial.id} is missing a positive duration or criteria")
             check_ids = [check.id for check in trial.checks]
             if len(check_ids) != len(set(check_ids)):
-                raise ValueError(f"{trial.id} 判据 ID 重复")
+                raise ValueError(f"{trial.id} Duplicate criterion ID")
             for action in trial.actions:
                 action.operation().validate()
                 if action.end_s > trial.duration_s + 1e-12:
-                    raise ValueError(f"{trial.id} 的操作超过试验时长")
+                    raise ValueError(f"{trial.id} has an operation exceeding the trial duration")
             for check in trial.checks:
                 check.signals()
                 if not check.task_ids or not set(check.task_ids) <= set(
                     self.source_task_ids
                 ):
-                    raise ValueError(f"{check.id} 没有对应原功能")
+                    raise ValueError(f"{check.id} has no corresponding original function")
                 covered.update(check.task_ids)
                 for t in check.boundaries():
                     if not 0 <= t <= trial.duration_s:
-                        raise ValueError(f"{check.id} 的观察窗口超过仿真时长")
+                        raise ValueError(f"{check.id} has an observation window exceeding the simulation duration")
             for t in trial.sample_times:
                 if not math.isfinite(t) or not 0 <= t <= trial.duration_s:
-                    raise ValueError("采样边界必须位于实际试验中")
+                    raise ValueError("Sampling boundaries must lie within the actual trial")
         if covered != set(self.source_task_ids):
-            raise ValueError(f"漏测原功能：{set(self.source_task_ids)-covered}")
+            raise ValueError(f"Original functions not tested: {set(self.source_task_ids)-covered}")
         return self
 
 
 def build_trial_model(binding, source_dir, step_s, protocol, trial):
-    """原正常试验准备可依trial身份选择夹具；不向binding开放改写动作/判据。"""
+    """The normal trial preparation of the original may choose fixtures by trial identity; the binding is not allowed to rewrite actions/criteria."""
     factory = getattr(binding, "build_model_for_trial", None)
     if factory is not None:
         return factory(Path(source_dir), step_s, protocol, trial.id)
@@ -269,13 +269,13 @@ def execute(
     trial_id=None,
     startup_seconds=None,
 ):
-    """调用同一个物理执行器；启动前缀不计算完整功能通过。"""
+    """Calls the same physics executor; a start-up prefix does not count as the full function passing."""
     template.validate()
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     selected = [t for t in template.trials if trial_id is None or t.id == trial_id]
     if not selected:
-        raise ValueError("没有选中的试验")
+        raise ValueError("No trial selected")
     summary = {
         "family_id": template.family_id,
         "variant": template.variant,
@@ -294,7 +294,7 @@ def execute(
         }
         summary["trials"].append(record)
         try:
-            # 每次试验重新加载完整原模型，不能复用上一试验已改变的状态。
+            # Each trial reloads the complete original model; the state changed by the previous trial cannot be reused.
             model = build_trial_model(binding, source_dir, step_s, protocol, trial)
             trial_tasks = {task for check in trial.checks for task in check.task_ids}
             gaps = {
@@ -309,7 +309,7 @@ def execute(
             required -= {"time_s", "native_time_s"}
             missing = required - set(model.signals)
             if missing:
-                raise ValueError(f"缺少原生观测绑定：{sorted(missing)}")
+                raise ValueError(f"Missing native observation binding: {sorted(missing)}")
             if trial.gravity is not None:
                 from simulation_ready_cad_workflow.validation_pipeline.mechanism.pychrono_core import (
                     load_pychrono_core,
@@ -386,7 +386,7 @@ def execute(
                         IndexError,
                         ZeroDivisionError,
                     ) as exc:
-                        # 判定程序出错只能说明这次没有结论，不能冒充机械功能失败。
+                        # A judging program error only means there is no conclusion this time; it cannot pose as a mechanical function failure.
                         assessed = {
                             "passed": None,
                             "status": "assessment_error",
@@ -396,7 +396,7 @@ def execute(
                         task: gaps[task] for task in check.task_ids if task in gaps
                     }
                     if unavailable and assessed.get("status") != "assessment_error":
-                        # 组件的真实数值仍保存；缺销/缺碰撞等事实不能只藏在scope文字里。
+                        # The real values of the components are still saved; facts such as a missing pin/missing collision cannot be hidden only in the scope text.
                         assessed["numerical_passed"] = assessed.get("passed")
                         assessed.update(
                             passed=None,
@@ -433,7 +433,7 @@ def execute(
 
 def run_cli(build, parameters):
     parser = argparse.ArgumentParser(
-        description="机械家族模板：接入独立 Python 绑定文件运行"
+        description="Mechanical family template: connects to an independent Python binding file to run"
     )
     parser.add_argument("--binding", type=Path, required=True)
     parser.add_argument("--source", type=Path, required=True)
@@ -457,7 +457,7 @@ def run_cli(build, parameters):
         startup_seconds=args.startup_seconds,
     )
     print(json.dumps(result, ensure_ascii=False))
-    # 物理失败仍是成功完成测试；缺绑定、执行错误和判定错误则向批量调度器报错。
+    # A physical failure is still a successfully completed test; a missing binding, execution error and judging error are reported to the batch scheduler as errors.
     if any(t["status"] != "completed" for t in result["trials"]):
         raise SystemExit(2)
     return result

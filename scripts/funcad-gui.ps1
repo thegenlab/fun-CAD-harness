@@ -1,12 +1,13 @@
-# Start the FunCAD-Harness web GUI on Windows. Open the http://127.0.0.1:<port>/launch#human=... link it prints.
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path -Parent $PSScriptRoot
-$envFile = Join-Path $Root '.env'
-if (-not (Test-Path $envFile)) { throw 'Run scripts\setup_conda.ps1 first (or use Docker, see README).' }
-Get-Content $envFile | Where-Object { $_ -match '^[A-Za-z_][A-Za-z0-9_]*=' } | ForEach-Object {
-    $name, $value = $_ -split '=', 2
-    Set-Item -Path "env:$name" -Value $value
+. (Join-Path $PSScriptRoot 'launch-installed.ps1')
+Invoke-FunCADLauncher 'funcad-dashboard' (@('--enable-launch') + $args) | ForEach-Object {
+    Write-Host $_
+    if ($_ -match '^New task: (http://\S+)$') {
+        # Use the server's actual port, base path and launch capability.
+        $url = [UriBuilder]::new($Matches[1])
+        $url.Host = 'localhost'
+        Invoke-WebRequest -UseBasicParsing -Uri $url.Uri -TimeoutSec 15 | Out-Null
+        Start-Process $url.Uri.AbsoluteUri
+    }
 }
-$env:PATH = (Split-Path -Parent $env:SIMREADY_CAD_PYTHON) + ';' + $env:PATH
-Set-Location $Root
-& $env:SIMREADY_CAD_PYTHON -X utf8 -m simulation_ready_cad_workflow.validation_pipeline.dashboard serve --enable-launch --host 127.0.0.1 @args
+exit $LASTEXITCODE

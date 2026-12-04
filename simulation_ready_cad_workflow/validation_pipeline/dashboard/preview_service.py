@@ -8,22 +8,24 @@ import os
 from pathlib import Path
 import queue
 import subprocess
+import sys
 import threading
 import time
 import uuid
 from typing import Any
 
 from ..mechanism.io import write_json_atomic
+from ..slim_harness import bench_setup
 
-CAD_PYTHON = os.environ.get(
-    "SIMREADY_CAD_PYTHON",
-    "python" if os.name == "nt" else str(Path.home() / ".micromamba-simulation-ready/envs/sr-cad-py312/bin/python"),
-)
+
 def resolve_cad_python(recorded=None):
     """Use the recorded environment when present, otherwise this host's CAD configuration."""
     if recorded and Path(recorded).expanduser().is_file():
         return str(Path(recorded).expanduser().absolute())
-    configured=os.environ.get("SIMREADY_CAD_PYTHON") or CAD_PYTHON
+    configured = os.environ.get("SIMREADY_CAD_PYTHON")
+    if not configured:
+        installation = bench_setup.installed() or {}
+        configured = installation.get("environment", {}).get("SIMREADY_CAD_PYTHON") or sys.executable
     # Absolute spelling must preserve a virtualenv's executable symlink.
     return str(Path(configured).expanduser().absolute()) if Path(configured).expanduser().is_file() else configured
 
@@ -285,7 +287,7 @@ class PreviewService:
                         if self.closed.is_set():
                             return
                         self.process = subprocess.Popen(
-                            [CAD_PYTHON, "-X", "utf8", "-m", "simulation_ready_cad_workflow.validation_pipeline.dashboard.preview_worker", str(request_path)],
+                            [resolve_cad_python(), "-X", "utf8", "-m", "simulation_ready_cad_workflow.validation_pipeline.dashboard.preview_worker", str(request_path)],
                             cwd=str(Path(__file__).resolve().parents[3]), env=environment, stdout=log, stderr=subprocess.STDOUT,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                         )

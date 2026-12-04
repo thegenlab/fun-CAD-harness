@@ -96,7 +96,7 @@ def _validate_model_structure(scene, *, missing_region_joint_ids=()):
             raise DeliveryError("Passive damping cannot supply energy")
         for side in ("a","b"):
             if f"region_{side}" not in joint and joint["id"] in missing_region_joint_ids:
-                continue  # 仅显式声明模型诊断：未知支承，不编造材料区域。
+                continue  # Only explicitly declared model diagnostics: unknown support, no invented material regions.
             region = joint.get(f"region_{side}",{})
             if not isinstance(region, dict):
                 raise DeliveryError(f"Joint {joint['id']} region_{side} must be an object")
@@ -109,7 +109,7 @@ def _validate_model_structure(scene, *, missing_region_joint_ids=()):
 
 
 def _validate_source_tests(scene):
-    # 正式Harness的源自测要求保持不变，不用于benchmark模型装载。
+    # The source self-test requirements of the formal Harness are unchanged and are not used for benchmark model loading.
     bodies = scene["bodies"]
     ids = [b["id"] for b in bodies]
     joints = scene.get("joints", [])
@@ -172,9 +172,9 @@ def _validate_model_headers(scene):
 
 
 def load_declared_model_scene(path: Path, *, declared_ideal_joint_ids) -> dict[str, Any]:
-    """独立诊断读取：只允许明确已有理想副缺region，物理字段校验完全共用。
+    """Standalone diagnostic read: only allows an explicitly existing ideal secondary-missing region; physical field validation is fully shared.
 
-    已提供的坏region仍拒绝；正式load_model_scene/load_scene不使用此例外。
+    A provided bad region is still rejected; the formal load_model_scene/load_scene do not use this exception.
     """
     scene = _read_scene(path)
     _validate_model_structure(scene, missing_region_joint_ids=set(declared_ideal_joint_ids))
@@ -183,7 +183,7 @@ def load_declared_model_scene(path: Path, *, declared_ideal_joint_ids) -> dict[s
 
 
 def load_model_scene(path: Path) -> dict[str, Any]:
-    """校验完整物理模型，原样保留但不验证/执行源自测。"""
+    """Validate the complete physical model, keep it as is but do not verify/run the source self-test."""
     scene = _read_scene(path)
     _validate_model_structure(scene)
     _validate_model_headers(scene)
@@ -191,7 +191,7 @@ def load_model_scene(path: Path) -> dict[str, Any]:
 
 
 def load_scene(path: Path, *, experiment=None) -> dict[str, Any]:
-    """正式Harness完整入口：保留模型、源测试、扩展头的原校验顺序。"""
+    """Formal Harness full entry: keeps the original validation order of the model, source tests and extension header."""
     scene = _read_scene(path, experiment=experiment)
     _validate_model_structure(scene)
     _validate_source_tests(scene)

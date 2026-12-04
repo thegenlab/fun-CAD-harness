@@ -29,7 +29,7 @@ def _parser() -> argparse.ArgumentParser:
     serve_parser.add_argument(
         "--allow-remote-launch",
         action="store_true",
-        help="required with --enable-launch when --host is not a loopback address (e.g. 0.0.0.0 in Docker)",
+        help="required with --enable-launch when --host is not a loopback address",
     )
     serve_parser.add_argument(
         "--max-launches", type=int, default=4, help="runs started from the dashboard that may run at the same time (queued runs wait for all of them)"
@@ -160,6 +160,6 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("dashboard export output cannot be a symlink")
     output.parent.mkdir(parents=True, exist_ok=True)
     data = normalize_run(run, workspace_root=workspace, mode="snapshot")
-    output.write_text(render_snapshot(data), encoding="utf-8")
+    output.write_text(render_snapshot(data, workspace=workspace), encoding="utf-8")
     print(output)
     return 0

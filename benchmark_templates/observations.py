@@ -1,26 +1,26 @@
-"""共享真实运动观察；judge只绑定输入/输出，不自行编造周期判据。"""
+"""Shared real motion observation; the judge only binds inputs/outputs and does not invent its own periodic criteria."""
 
 import math
 from .native import Signal
 
 
 class CycleReturnObserver:
-    """在实际输入每前进一整周期时观察输出回位；不按墙钟猜输入相位。
+    """Observe the output returning to position each time the actual input advances by a whole period; do not guess the input phase from wall-clock time.
 
-    交叉点只在相邻真实样本之间线性插值，不外推；未完成一周时count为0。
-    输入逆转不会重复计算同一阈值，只有超过下一个整周相位才增加计数。
+    The crossing point is only linearly interpolated between adjacent real samples, with no extrapolation; count is 0 when a full cycle has not been completed.
+    Input reversal does not count the same threshold twice; the count increases only when the next whole-cycle phase is exceeded.
     """
 
     def __init__(self, input_read, output_read, period):
         if not math.isfinite(period) or period <= 0:
-            raise ValueError("周期必须有限且为正")
+            raise ValueError("The period must be finite and positive")
         self.input_read = input_read
         self.output_read = output_read
         self.period = period
         self.start = float(input_read())
         self.home = float(output_read())
         if not math.isfinite(self.start) or not math.isfinite(self.home):
-            raise ValueError("初始观测非有限")
+            raise ValueError("Initial observation is not finite")
         self.previous_input = self.start
         self.previous_output = self.home
         self.completed = 0
@@ -30,14 +30,14 @@ class CycleReturnObserver:
         current = float(self.input_read())
         output = float(self.output_read())
         if not math.isfinite(current) or not math.isfinite(output):
-            raise ValueError("实际观测非有限")
+            raise ValueError("Actual observation is not finite")
         threshold = self.start + (self.completed + 1) * self.period
         while current >= threshold and current > self.previous_input:
             fraction = (threshold - self.previous_input) / (
                 current - self.previous_input
             )
             if not 0 <= fraction <= 1:
-                raise ValueError("整周期采样没有真实交叉区间")
+                raise ValueError("The whole-period sampling has no real crossing interval")
             at_return = self.previous_output + fraction * (
                 output - self.previous_output
             )
@@ -53,7 +53,7 @@ class CycleReturnObserver:
 def observe_cycle_returns(
     model, input_signal, output_signal, period, *, count_name, error_name
 ):
-    """接原模型after_step后读取真实相位；不施力、不改变机械或推进时间。"""
+    """Read the real phase after the original model after_step; apply no force, and do not change the machine or advance time."""
     observer = CycleReturnObserver(input_signal.read, output_signal.read, period)
     previous = model.after_step
 
@@ -76,10 +76,10 @@ def observe_cycle_returns(
 
 
 class PairedPeakPhaseObserver:
-    """双侧突出度确认实际极大值；不把运动中的微小反转当完整峰值。
+    """Two-sided prominence confirms the actual maximum; a small reversal during motion is not treated as a complete peak.
 
-    必须先从实际谷部上升半行程，再从候选最高点下降半行程，才确认该事件。
-    候选随真实更高位置更新；确认延迟不改变其实际时间/轴角。
+    The event is confirmed only after rising half a travel from the actual trough and then falling half a travel from the candidate highest point.
+    The candidate is updated with a truly higher position; the confirmation delay does not change its actual time/axis angle.
     """
 
     def __init__(self, crank, positions, stroke):
@@ -114,10 +114,10 @@ class PairedPeakPhaseObserver:
         return min(len(self.peaks["a"]), len(self.peaks["b"]))
 
     def max_error(self, target):
-        """逐对真实峰事件的最坏圆距离；不让正负误差平均抵消，也不误罚2pi跨界。"""
+        """Worst circular distance over each pair of real peak events; positive and negative errors are not averaged to cancel, and the 2pi wrap-around is not wrongly penalized."""
         n = self.count()
         if n == 0:
-            return 0.0  # 独立phase_pairs判据要求有足够真实事件，此值不能单独判通过。
+            return 0.0  # The independent phase_pairs criterion requires enough real events; this value alone cannot decide a pass.
         errors = []
         for i in range(n):
             delta = (
@@ -146,10 +146,10 @@ class PairedPeakPhaseObserver:
 
 
 class CyclicPluckObserver:
-    """从真实接触事件读曲谱次序；同一相位可以有多根针同时拨动。
+    """Read the score order from real contact events; several pins can pluck at the same phase simultaneously.
 
-    programs为源CAD针表：pin_id、note_id、phase_rad。phase是该针经过拨奏线的
-    实际曲筒角，不是按仿真时钟编的期望轨迹。events由实例绑定识别实际针和簧片。
+    programs Source CAD pin table: pin_id, note_id, phase_rad. phase is the angle at which that pin passes the plucking line,
+    meaning the actual cylinder angle, not an expected trajectory composed from the simulation clock. events identify the actual pin and reed through instance binding.
     """
 
     def __init__(self, programs):
@@ -193,7 +193,7 @@ class CyclicPluckObserver:
         if not self.groups:
             return accepted
         pins = {p["pin_id"]: p for p in self.programs[program]}
-        # 同一求解步的和弦不会被塞成一个事件；每条身份和接触来源均交回运行记录。
+        # A chord in the same solver step is not squeezed into one event; each identity and contact source is returned to the run record.
         new_events = [
             e
             for e in events
@@ -206,7 +206,7 @@ class CyclicPluckObserver:
             not in self.seen
         ]
         phases = {float(pins[e["pin_id"]]["phase_rad"]) % math.tau for e in new_events}
-        # 两个不同针位在同一步首次被看见，只有部分次序证据；和弦同相位不受此限制。
+        # Two different pin positions first seen in the same step give only partial order evidence; a chord at the same phase is not subject to this restriction.
         self.order_resolution_gap = len(phases) > 1
 
         def unfolded_phase(event):
@@ -253,7 +253,7 @@ class CyclicPluckObserver:
 
 
 class InterPluckRecoveryObserver:
-    """两次真实接触拨动之间最接近自由位的实测残余；不要求簧片停振。"""
+    """The measured residual closest to the free position between two real contact pluckings; the reed is not required to stop vibrating."""
 
     def __init__(self, initial_displacements):
         self.current = dict(initial_displacements)
@@ -262,7 +262,7 @@ class InterPluckRecoveryObserver:
         self.minimum = {}
 
     def sample(self, displacements, contacting):
-        # 接触中的瞬时过零不算释放后的恢复；只积累没有针接触的实际采样。
+        # An instantaneous zero crossing during contact does not count as recovery after release; only actual samples with no pin contact are accumulated.
         self.previous = self.current
         self.current = dict(displacements)
         contacting = set(contacting)
@@ -277,8 +277,8 @@ class InterPluckRecoveryObserver:
         minimum = self.minimum.get(tine)
         observed = not applicable or minimum is not None
         previous = float(self.previous[tine])
-        # 首次拨动无“再次恢复”前提，0明确是中性项；原始位移仍完整保留。
-        # 后续未观测到离开接触的间隔时，保留实际前样本且另报缺证，绝不补0。
+        # The first plucking has no prerequisite of recovering again, and 0 is explicitly a neutral term; the original displacement is still fully kept.
+        # For a later interval where leaving contact was not observed, keep the actual previous sample and report missing evidence separately; never fill in 0.
         error = (
             0.0 if not applicable else previous if minimum is None else float(minimum)
         )
@@ -294,7 +294,7 @@ class InterPluckRecoveryObserver:
 
 
 class ContactMotionObserver:
-    """真实针接触且簧片在该次接触中确实移动，才确认为拨动；没有动力学副作用。"""
+    """Plucking is confirmed only when a real pin contacts and the reed indeed moves during that contact; there are no dynamic side effects."""
 
     def __init__(self, initial_positions, minimum_motion_m):
         if not math.isfinite(minimum_motion_m) or minimum_motion_m <= 0:
@@ -351,7 +351,7 @@ class ContactMotionObserver:
 
 
 def signed_direction_angle(reference, current, axis):
-    """两根实际方向在指定轴法平面内的有符号角；轮轴方向不受车轮自转影响。"""
+    """The signed angle between two actual directions in the plane normal to the specified axis; the wheel axis direction is not affected by wheel spin."""
 
     def dot(a, b):
         return sum(x * y for x, y in zip(a, b))

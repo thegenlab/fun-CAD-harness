@@ -1,0 +1,141 @@
+{
+  "source_case": "hpc_mixed_pair_20260930_r03",
+  "scope": "Accepted HPC source promotion; configurable data changes recorded in maintained source",
+  "files": [
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/codex/factory.py",
+      "target": "_codex/factory.py",
+      "source_sha256": "1f13d5ebf6c0084736ace4f2910e5009e83880e9a1e4cd9ac9027882eca0b263"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/codex/public_inputs.py",
+      "target": "_codex/public_inputs.py",
+      "source_sha256": "792cbe333f131ece53694ef89f270f8601559c3626346a2ef54e199d7f96d77a"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/codex/accepted-source/guest-mechanical-init",
+      "target": "_codex/accepted-source/guest-mechanical-init",
+      "source_sha256": "7e3786a3d1c7edd511a60906646d389d7a9fb7cfc86fec7b0316f9349ac220cb"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/codex/accepted-source/collect_mechanical_outputs.py",
+      "target": "_codex/accepted-source/collect_mechanical_outputs.py",
+      "source_sha256": "c941e7a5841312f451544d988e469732f9a01d473863db81c7159cf5229fe516"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/codex/accepted-source/model_probe.py",
+      "target": "_codex/accepted-source/model_probe.py",
+      "promoted": "Only AST-identified public builder functions or REMOTE string; no legacy CLI main"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/codex/accepted-source/run_mechanical_probe.py",
+      "target": "_codex/accepted-source/run_mechanical_probe.py",
+      "promoted": "Only AST-identified public builder functions or REMOTE string; no legacy CLI main"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/factory.py",
+      "target": "_cursor/factory.py",
+      "source_sha256": "d318962863360539c5f517bdb749523fc75a8ab0b17325760f48fdecb2e3e26d"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/phase_evidence.py",
+      "target": "_cursor/phase_evidence.py",
+      "source_sha256": "f023870a7cd77e990205cdc74ecf085aa50c994dfa569ace1010ad8e356bfc8f"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/remote_controller.py",
+      "target": "_cursor/baseline/remote_controller.py",
+      "source_sha256": "196ebecef657e5dc8c9c139905d71a981b00c9e50be2498031df0e579ca9ce4a"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/stage_public.py",
+      "target": "_cursor/baseline/stage_public.py",
+      "source_sha256": "8a577a2c9a6a20655ab12022a7984a1e5c8591545ad28a25d86d898cbf4d63f4"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/host_evidence.py",
+      "target": "_cursor/baseline/host_evidence.py",
+      "source_sha256": "11760e8a4fc94598caa0cbf675d43f53fdf6384a103e969f21c315c2299a7d83"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/private_export.py",
+      "target": "_cursor/baseline/private_export.py",
+      "source_sha256": "9c2a87a22b4d01be7ec8fded1a82bc27c1fb1d96d8e14bd502806ed6ba9cbda8"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/guest-init",
+      "target": "_cursor/baseline/guest-init",
+      "source_sha256": "b3a6390515848629b5aed63e80bbfe751e56af7bbaa287a1e05c1f54acaf5466"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/guest_guardian.py",
+      "target": "_cursor/baseline/guest_guardian.py",
+      "source_sha256": "0787f3fc3cd6f5f192f3c57e42df41f96865d046cb451adc169edc4845284c20"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/guest_preflight.py",
+      "target": "_cursor/baseline/guest_preflight.py",
+      "source_sha256": "74feb5c25bd941d7959015011ae539e402f5f0e96a10f9e5c9842d67279ee74b"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/guard.cjs",
+      "target": "_cursor/baseline/guard.cjs",
+      "source_sha256": "c3633be4a3d8f0bb58b5f10c5155af3249dc97d50aee906c9a370b5ee7b5e644"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/component.cjs",
+      "target": "_cursor/baseline/component.cjs",
+      "source_sha256": "7553fac5d08200dc00c94fb122b682ac3e104655d560bc165af6a6672cc8479e"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/tool_turn.cjs",
+      "target": "_cursor/baseline/tool_turn.cjs",
+      "source_sha256": "873bb95a042dc3dbc1fbae9bee0d50a5242a913793479f7a5cc71a2c0921e20f"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/collector.py",
+      "target": "_cursor/baseline/collector.py",
+      "source_sha256": "11a33e40e2754d8ea4f9300d2d2e4691ab6051d718f8bd83b3ca3c574c51d7e3"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/startup_observation.py",
+      "target": "_cursor/baseline/startup_observation.py",
+      "source_sha256": "6ccc28285a34f12c8dcdea192df056614ef417a8554d00bc28d3c057c3948c81"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/controller_checks.py",
+      "target": "_cursor/baseline/controller_checks.py",
+      "source_sha256": "509bf287bcba09886ddcfcdc883903bb6a9c755b69fb45753360248f5b0fabb3"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/outer_entry.py",
+      "target": "_cursor/baseline/outer_entry.py",
+      "source_sha256": "5f260635e0bee6ebed85970c023691e4eaac045548a63cb678ce9f778f4d525b"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/public_setup.py",
+      "target": "_cursor/baseline/public_setup.py",
+      "source_sha256": "9c07f5016a51569d03ec8065525f4746d16a5fa8483b9b5ce144b8e246ca5fbf"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/adapter-release.json",
+      "target": "_cursor/baseline/adapter-release.json",
+      "source_sha256": "3cfb3a3925cc8ae717987c47956ec3ea69b6446c73910400e5fe054236bd7baa"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/launch-plan.json",
+      "target": "_cursor/baseline/launch-plan.json",
+      "source_sha256": "2c59e6612502bfaa254840ae68d65ecf245bc2160277cf64e3c520d05ae06a0b"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/bindings/cursor/baseline/startup-contract.json",
+      "target": "_cursor/baseline/startup-contract.json",
+      "source_sha256": "af9dce9719071dae792e64582abde369bf84c5ceef7cc0ba459b1db70117020f"
+    },
+    {
+      "source": ".runtime_runs/hpc_mixed_pair_20260930_r03/guest_progress.py",
+      "target": "guest_progress.py",
+      "source_sha256": "fd026f5da67600662b322fd899c12ce1286e844a10df5366f4a323d271c46a45"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""模型层与正式源自测分层的实际回归；不放松正式Harness或修改源文件。"""
+"""Actual regression of the model layer and the formal source self-test layer; does not relax the formal Harness or modify source files."""
 from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
@@ -57,7 +57,7 @@ class ModelSceneContractTests(unittest.TestCase):
         with self.assertRaisesRegex(DeliveryError,"Propose at least one"):load_scene(self.write(value))
     def test_observed_joint_note_is_preserved_metadata_only(self):
         value=self.model()
-        value["joints"][0]["note"]="理想转动副：输入轴轴承。连续转动此轴为源操作。"
+        value["joints"][0]["note"]="Ideal revolute joint: input shaft bearing. Continuous rotation of this shaft is the source operation."
         path=self.write(value)
         loaded=load_model_scene(path)
         self.assertEqual(value,loaded)

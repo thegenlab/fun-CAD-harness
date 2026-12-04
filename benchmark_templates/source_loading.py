@@ -1,4 +1,4 @@
-"""独立工程的Python导入作用域，避免同名source_laws.py在多设计间串用。"""
+"""Python import scope of an independent project, to avoid a same-named source_laws.py being shared across multiple designs."""
 
 from pathlib import Path
 from contextlib import contextmanager
@@ -21,7 +21,7 @@ class SourceScope:
 
     @contextmanager
     def activate(self):
-        # 同进程顺序调用；并发仿真使用独立进程，不共享Python全局导入表。
+        # Called sequentially in the same process; concurrent simulations use independent processes and do not share the Python global import table.
         saved = {k: v for k, v in tuple(sys.modules.items()) if self.belongs(k)}
         old_path = sys.path[:]
         try:
@@ -67,7 +67,7 @@ def _attach_scope(model, scope, module):
         callback = getattr(model, hook, None)
         if callback is not None:
             setattr(model, hook, scope.wrap(callback))
-    # 原回调可能继续读写keepalive，连容器类型也原样保留。
+    # The original callback may keep reading and writing keepalive, and even the container type is preserved as it is.
     scopes = getattr(model, "_authored_python_scopes", [])
     scopes.append((scope, module))
     model._authored_python_scopes = scopes
@@ -75,17 +75,17 @@ def _attach_scope(model, scope, module):
 
 
 def build_authored_model(entry_path, entrypoint, *args, **kwargs):
-    """调用原模型工厂（必须返回model），隔离工厂及后续回调的工程模块。"""
+    """Calls the original model factory (it must return model), isolating the project modules of the factory and subsequent callbacks."""
     model, scope, module = _call_source(entry_path, entrypoint, *args, **kwargs)
     if model is None:
-        raise ValueError("源工厂没有返回模型；原地安装内力请使用install_authored_laws")
+        raise ValueError("The source factory did not return a model; to install internal forces in place, use install_authored_laws")
     return _attach_scope(model, scope, module)
 
 
 def install_authored_laws(entry_path, entrypoint, model, *args, **kwargs):
-    """在已载入模型上调用原内力installer；不要求原installer返回model。
+    """Calls the original internal-force installer on the already loaded model; the original installer is not required to return model.
 
-    这是显式原地安装契约，不猜测工厂含义。原installer返回的附加对象也保留引用。
+    This is an explicit in-place installation contract and does not guess the meaning of the factory. Additional objects returned by the original installer also keep their references.
     """
     result, scope, module = _call_source(entry_path, entrypoint, model, *args, **kwargs)
     _attach_scope(model, scope, module)
@@ -95,7 +95,7 @@ def install_authored_laws(entry_path, entrypoint, model, *args, **kwargs):
 
 
 def retain_objects(model, *objects):
-    """保留judge/公共观察器对象，不改变源工程自己的keepalive容器及其访问语义。"""
+    """Keeps the judge/common observer objects and does not change the keepalive container of the source project itself or its access semantics."""
     retained = getattr(model, "_benchmark_retained_objects", [])
     retained.extend(objects)
     model._benchmark_retained_objects = retained

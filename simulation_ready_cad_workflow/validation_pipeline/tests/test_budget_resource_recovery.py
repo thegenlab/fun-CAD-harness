@@ -27,7 +27,7 @@ from ..slim_harness.workflow import SlimWorkflow
 PREFIX = fixtures.PREFIX
 WORKER = "simulation_ready_cad_workflow.validation_pipeline.cold_start.worker."
 REPO = Path(__file__).resolve().parents[3]
-PYTHON = r"C:\Tools\miniconda3\python.exe"
+PYTHON = sys.executable
 
 
 class BudgetResourceRecoveryTests(unittest.TestCase):
@@ -194,6 +194,7 @@ class BudgetResourceRecoveryTests(unittest.TestCase):
                     raise BoundedSubprocessError("BOUNDED_SUBPROCESS_RSS", "synthetic RSS")
                 return self.complete(command)
             with budget.active("worker_elapsed_upper_estimate"), \
+                    patch(PREFIX + "execution.run_compute", side_effect=runner), \
                     patch(PREFIX + "physics_invocation.SystemProbe", return_value=probe):
                 result = run_physics_attempts(workspace=self.workspace, project=self.project,
                     folder=self.workspace / "nested-retry", scene={}, test={"id": "motion"},
@@ -220,7 +221,8 @@ class BudgetResourceRecoveryTests(unittest.TestCase):
                 self.prefix(command)
                 time.sleep(0.05)
                 raise BoundedSubprocessError("BOUNDED_SUBPROCESS_RSS", "synthetic RSS")
-            with patch(PREFIX + "physics_invocation.SystemProbe", return_value=probe):
+            with patch(PREFIX + "execution.run_compute", side_effect=runner), \
+                    patch(PREFIX + "physics_invocation.SystemProbe", return_value=probe):
                 result = run_physics_attempts(workspace=self.workspace, project=self.project,
                     folder=self.workspace / "exhaustion", scene={}, test={"id": "motion"},
                     chrono_python=PYTHON, budget=budget, timeout_seconds=0.3, runner=runner)
@@ -247,7 +249,7 @@ class BudgetResourceRecoveryTests(unittest.TestCase):
                 raise BoundedSubprocessError("BOUNDED_SUBPROCESS_RSS", "synthetic RSS")
             return self.complete(command)
         with self.draft_mocks(scene), patch(PREFIX + "physics_invocation.SystemProbe", return_value=probe), \
-                patch(PREFIX + "author_tools.run_bounded_subprocess", side_effect=runner):
+                patch(PREFIX + "execution.run_compute", side_effect=runner):
             result = run_tool("simulate", self.project / "runs/r01/design/scene.json", workspace=self.workspace)
         self.assertEqual("DEVELOPMENT_PHYSICS_PASSED", result["status"], result)
         trace_path = Path(result["tests"][0]["trace_file"])
@@ -311,7 +313,7 @@ class BudgetResourceRecoveryTests(unittest.TestCase):
             finalizer=stack.enter_context(patch.object(SlimWorkflow, "_finish_validation", return_value={
                 "status": "NEEDS_REVISION", "issues": ["Synthetic fixture; no mechanical acceptance"]}))
             stack.enter_context(patch(PREFIX + "physics_invocation.SystemProbe", return_value=probe))
-            stack.enter_context(patch(PREFIX + "workflow.run_bounded_subprocess", side_effect=runner))
+            stack.enter_context(patch(PREFIX + "execution.run_compute", side_effect=runner))
             workflow = SlimWorkflow(self.workspace, self.project)
             workflow.budget_tracker._active_seconds = 4.5
             result = workflow.run(one_revision=True)

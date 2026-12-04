@@ -1,0 +1,91 @@
+{
+  "status": "prepared_not_executed",
+  "case": "cursor-tiny-toolturn02",
+  "client": {
+    "node": "/opt/cursor/node",
+    "entry": "/opt/cursor/index.js",
+    "arguments": [
+      "--print",
+      "--output-format",
+      "stream-json",
+      "--sandbox",
+      "enabled",
+      "--trust",
+      "--disable-project-configs",
+      "--disable-auto-update",
+      "--workspace",
+      "/home/agent/work"
+    ],
+    "model": null,
+    "force": false,
+    "shell_allowlist": [],
+    "state_directory": "/home/agent/client-state",
+    "configuration_writable_to_trusted_client": true,
+    "configuration_readonly_to_native_shell": true
+  },
+  "resources": {
+    "outer_backend": "existing_pinned_nsjail_snapshot",
+    "inner_srt": false,
+    "qemu_root": "/user/experiments/benchmark_sandbox_20260927/vm_probe_20260929/qemu-root",
+    "cursor_image": "/user/experiments/benchmark_sandbox_20260927/vm_probe_20260929/runtime-images/cursor-public-r01.squashfs",
+    "cad_image": "/user/experiments/benchmark_sandbox_20260927/vm_probe_20260929/cad-image-public-r01/cad.squashfs",
+    "cursor_guest_device": "/dev/vda",
+    "cad_guest_device": "/dev/vdb",
+    "cad_guest_prefix": "/user/cad-physics-e06/mamba/envs/sr-cad-py312",
+    "memory_mib": 4096,
+    "vcpus": 2,
+    "adapter_code_root": "/user/experiments/benchmark_sandbox_20260927/releases/20260929-unbounded-offline-01/code"
+  },
+  "transport": {
+    "mode": "existing_approved_opaque_connect",
+    "guest_network": "qemu_user_restrict_on_ipv6_off",
+    "guest_forward": "10.0.2.100:3128",
+    "allowed_domains": [
+      "*.cursor.sh",
+      "cursor.com",
+      "*.cursor.com"
+    ],
+    "domain_source": "Existing cursor-preflight-native-run-r04.py opaque transport list; no additional domains",
+    "node_use_env_proxy": true,
+    "tls_rewrite": false
+  },
+  "limits": {
+    "startup_seconds": 120,
+    "model_seconds": 180,
+    "refresh_avoidance_margin_seconds": 600,
+    "captured_bytes": 1048576,
+    "outer_wall_seconds": 720,
+    "public_boot_preflight_seconds": 240,
+    "handoff_seconds": 30,
+    "cleanup_export_seconds": 60,
+    "ssh_observation_seconds": 840
+  },
+  "inputs": {
+    "prompt": "/task/PROMPT.txt",
+    "one_task_only": "/task",
+    "public_reference": "/reference",
+    "peer_host_paths": "/task/peer-paths.json",
+    "peer_files_copied": false,
+    "prior_runs_or_history_copied": false
+  },
+  "authentication": {
+    "normal_original_source": "/root/.config/cursor/auth.json",
+    "guest_staged_file": "/runtime-login/auth.json",
+    "guest_root_only_parent": "/run/cursor-private",
+    "guest_source_directory": "/run/cursor-private/auth-store",
+    "guest_readonly_view": "/home/agent/.config/cursor",
+    "source_alias_unlink_before_prompt_eof": true,
+    "refresh_or_logout": false,
+    "original_source_writeback": false
+  },
+  "evidence": {
+    "private_client_stdout": "/run/cursor-private/client.stdout.log",
+    "private_client_stderr": "/run/cursor-private/client.stderr.log",
+    "public_summary": "/run/cursor-private/summary.json",
+    "release_raw_logs_automatically": false,
+    "release_requires_outer_and_proxy_cleanup": true,
+    "clock_domains": "Guest monotonic keyed by guest_boot_id; host observation UTC is separate",
+    "private_capture_export": "Bounded serial archive decoded only into root-private host evidence; public export sanitized after cleanup and original equality"
+  },
+  "exact_shell_command": "/opt/cursor/node /reference/tool_turn.cjs"
+}

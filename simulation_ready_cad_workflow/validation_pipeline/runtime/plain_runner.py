@@ -18,9 +18,11 @@ from .bounded_capture import BoundedPipeCapture, atomic_write_bytes
 from .child_environment import (
     MAX_WINDOWS_ENVIRONMENT_UTF16_UNITS,
     update_environment_case_insensitively,
+    utf8_child_environment,
     windows_environment_utf16_units,
 )
 from .models import GIB, JobKind, JobSpec, JobStatus, ManifestError, QueueManifest
+from .process_containment import ProcessContainment, WINDOWS_CREATE_SUSPENDED
 from .process_identity import current_process_identity, process_identity_matches
 from .system_probe import SystemProbe, SystemSnapshot
 
@@ -132,6 +134,7 @@ class _ActiveJob:
     started_monotonic: float
     preflight_snapshot: SystemSnapshot
     reservation_gib: float
+    containment: ProcessContainment | None = None
     peak_tree_rss_bytes: int = 0
     critical_samples: int = 0
     last_snapshot: SystemSnapshot | None = None
@@ -772,6 +775,8 @@ class PlainQueueRunner:
         stderr_path = job_dir / f"attempt-{attempt:03d}.stderr.log"
         temporary = job_dir / f"attempt-{attempt:03d}-{uuid.uuid4().hex}.tmp"
         temporary.mkdir(mode=0o700)
+        # Keep descendants owned even when the original Windows worker has exited.
+        containment = ProcessContainment() if os.name == "nt" else None
         try:
             environment = self._build_environment(job, temporary)
             process = subprocess.Popen(
@@ -785,8 +790,8 @@ class PlainQueueRunner:
                 text=False,
                 start_new_session=os.name != "nt",
                 creationflags=(
-                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                    if os.name == "nt"
+                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | WINDOWS_CREATE_SUSPENDED
+                    if containment is not None
                     else 0
                 ),
             )
@@ -795,6 +800,8 @@ class PlainQueueRunner:
             raise
         captures: tuple[BoundedPipeCapture, ...] = ()
         try:
+            if containment is not None:
+                containment.attach_and_resume(process, max_job_memory_bytes=None)
             if process.stdout is None or process.stderr is None:
                 raise PlainQueueRunError(
                     "child stdout/stderr pipes are unavailable"
@@ -858,9 +865,12 @@ class PlainQueueRunner:
                 started_monotonic=self.monotonic(),
                 preflight_snapshot=snapshot,
                 reservation_gib=self._reservation_gib(job),
+                containment=containment,
                 last_snapshot=snapshot,
             )
         except BaseException:
+            if containment is not None:
+                containment.close()
             self._terminate_process_group(process)
             for capture in captures:
                 try:
@@ -1047,6 +1057,8 @@ class PlainQueueRunner:
         reason: str,
     ) -> None:
         process = active.process
+        if active.containment is not None:
+            active.containment.close()
         if process.poll() is None:
             self._terminate_process_group(process)
         capture_errors: list[str] = []
@@ -1437,6 +1449,7 @@ class PlainQueueRunner:
             )
         update_environment_case_insensitively(environment, controlled)
         if os.name == "nt":
+            environment = utf8_child_environment(environment)
             units = windows_environment_utf16_units(environment)
             if units > MAX_WINDOWS_ENVIRONMENT_UTF16_UNITS:
                 raise PlainQueueRunError(

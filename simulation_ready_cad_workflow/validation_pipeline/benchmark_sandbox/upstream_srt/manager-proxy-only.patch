@@ -1,0 +1,92 @@
+--- a/dist/sandbox/sandbox-manager.js
++++ b/dist/sandbox/sandbox-manager.js
+@@ -442,7 +442,47 @@
+ // ============================================================================
+ // Public Module Functions (will be exported via namespace)
+ // ============================================================================
++// Explicit component reuse: the caller owns the external sandbox boundary.
++let externalProxyOnly = false;
++async function initializeProxyOnly(runtimeConfig) {
++    if (getPlatform() !== 'linux' || config || initializationPromise)
++        throw new Error('Proxy-only initialization requires a fresh Linux manager');
++    const hasMask = [...(runtimeConfig.credentials?.envVars ?? []),
++        ...(runtimeConfig.credentials?.files ?? [])].some(entry => entry.mode === 'mask');
++    if (runtimeConfig.enableWeakerNestedSandbox || runtimeConfig.network.strictAllowlist !== true ||
++        (hasMask && !runtimeConfig.network.tlsTerminate) || runtimeConfig.credentials?.allowPlaintextInject ||
++        runtimeConfig.network.mitmProxy || runtimeConfig.network.httpProxyPort !== undefined ||
++        runtimeConfig.network.socksProxyPort !== undefined)
++        throw new Error('Proxy-only mode requires owned strict proxies and TLS for masked credentials');
++    const socat = whichSync(runtimeConfig.socatPath ?? 'socat');
++    if (!socat)
++        throw new Error('Proxy-only external-sandbox transport requires an explicit available socat');
++    fs.accessSync(socat, fs.constants.X_OK);
++    config = runtimeConfig;
++    externalProxyOnly = true;
++    registerCleanup();
++    try {
++        parentProxy = resolveParentProxy(runtimeConfig.network.parentProxy);
++        resolvedAddressGuard = createResolvedAddressGuard(runtimeConfig.network);
++        mitmCA = runtimeConfig.network.tlsTerminate
++            ? createMitmCA(runtimeConfig.network.tlsTerminate)
++            : undefined;
++        proxyAuthToken = randomBytes(16).toString('hex');
++        const port = await startMuxProxyServer(undefined, undefined);
++        managerContext = { httpProxyPort: port, socksProxyPort: port };
++        initializationPromise = Promise.resolve(managerContext);
++    } catch (error) {
++        await reset();
++        throw error;
++    }
++}
++function prepareExternalSandboxCredentials() {
++    if (!externalProxyOnly || !config || !managerContext)
++        throw new Error('Explicit proxy-only initialization must complete first');
++    return getCredentialRestrictions(config.credentials, config.network.allowedDomains);
++}
+ async function initialize(runtimeConfig, sandboxAskCallback, enableLogMonitor = false) {
++    if (externalProxyOnly) throw new Error('Proxy-only mode cannot initialize a filesystem wrapper');
+     // Return if already initializing
+     if (initializationPromise) {
+         await initializationPromise;
+@@ -783,7 +823,7 @@
+ }
+ function isSandboxingEnabled() {
+     // Sandboxing is enabled if config has been set (via initialize())
+-    return config !== undefined;
++    return config !== undefined && !externalProxyOnly;
+ }
+ /**
+  * Platform-independent part of the dependency check. Returns either
+@@ -1245,6 +1285,7 @@
+     return managerContext !== undefined;
+ }
+ async function wrapWithSandbox(command, binShell, customConfig, abortSignal, options) {
++    if (externalProxyOnly) throw new Error('Proxy-only mode cannot wrap or execute commands');
+     const platform = getPlatform();
+     const commandId = options?.commandId;
+     registerCommandText(command, options);
+@@ -1454,6 +1495,7 @@
+  *   `process.cwd()`. Currently unused on macOS/Linux.
+  */
+ async function wrapWithSandboxArgv(command, binShell, customConfig, abortSignal, cwd, options) {
++    if (externalProxyOnly) throw new Error('Proxy-only mode cannot wrap or execute commands');
+     const platform = getPlatform();
+     if (platform === 'windows') {
+         const hasNetworkConfig = customConfig?.network?.allowedDomains !== undefined ||
+@@ -1729,6 +1771,7 @@
+     });
+ }
+ async function reset() {
++    if (externalProxyOnly) { externalProxyOnly = false; config = undefined; }
+     // Windows: release this session's sandbox-user ACEs. Best-effort
+     // — log anomalies rather than throw, so teardown always
+     // completes. Leftover ACEs are recoverable later via
+@@ -1916,6 +1959,8 @@
+  * for this session. This runs outside of the sandbox, on the host machine.
+  */
+ export const SandboxManager = {
++    initializeProxyOnly,
++    prepareExternalSandboxCredentials,
+     initialize,
+     isSupportedPlatform,
+     isSandboxingEnabled,

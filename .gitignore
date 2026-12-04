@@ -1,9 +1,6 @@
-# Run outputs (GUI, CLI and Docker)
+# Run outputs
 .runtime_runs/
 runs/
-
-# Local environment written by scripts/setup_conda.*
-.env
 
 __pycache__/
 *.py[cod]

@@ -6853,6 +6853,10 @@ body:has(.studio-shell) { background: #f6f5f2; }
 .launch-header a { color: #6c7f5c; text-decoration: none; font-size: 12px; }
 .launch-header h1 { margin: 10px 0 6px; font-size: 26px; }
 .launch-header p { margin: 0 0 18px; color: #6e7468; line-height: 1.6; }
+.host-warning { position: sticky; top: 0; z-index: 100; padding: 8px 16px; color: #714d0c; background: #fff3d6; border-bottom: 1px solid #e9ce91; font-size: 14px; }
+body:has(> .host-warning):has(.studio-shell) { display: flex; flex-direction: column; height: 100dvh; }
+.host-warning ~ #app:has(.studio-shell) { flex: 1; height: auto; min-height: 0; }
+.host-warning ~ #app .studio-shell { height: 100%; }
 .launch-notices { display: grid; gap: 8px; margin-bottom: 18px; }
 .launch-banner { margin: 0; padding: 10px 14px; border: 1px solid #dde5d3; border-radius: 8px; background: #f2f6ec; color: #4f6440; line-height: 1.6; }
 .launch-banner strong { margin-right: 8px; }
@@ -6865,6 +6869,11 @@ body:has(.studio-shell) { background: #f6f5f2; }
 .launch-section[hidden] { display: none; }
 .launch-section legend { float: left; width: 100%; margin-bottom: 10px; padding: 0; font-weight: 650; }
 .launch-section h2, .launch-side h2 { margin: 0; font-size: 14px; }
+.launch-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.launch-modes label { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--launch-line); border-radius: 8px; cursor: pointer; }
+.launch-modes label:has(input:checked) { border-color: #a9bf95; background: #f2f6ec; }
+.launch-modes input { position: absolute; opacity: 0; pointer-events: none; }
+.launch-modes small { color: #7a8073; line-height: 1.5; }
 .launch-field { display: grid; gap: 6px; min-width: 0; }
 .launch-field > span { font-weight: 600; }
 .launch-field small { color: #8a8e86; }
@@ -6877,7 +6886,8 @@ body:has(.studio-shell) { background: #f6f5f2; }
 .launch-file { position: relative; padding: 7px 12px; border: 1px solid #d9e1cf; border-radius: 7px; background: #f6f8f2; color: #566b46; cursor: pointer; }
 .launch-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .launch-check-option { display: flex; gap: 8px; align-items: center; }
-.launch-error pre { max-height: 320px; overflow: auto; margin: 8px 0 0; padding: 10px; border-radius: 7px; background: #f4f5f0; white-space: pre-wrap; font-size: 12px; line-height: 1.5; }
+.launch-prompt summary { color: #566b46; }
+.launch-prompt pre, .launch-error pre { max-height: 320px; overflow: auto; margin: 8px 0 0; padding: 10px; border-radius: 7px; background: #f4f5f0; white-space: pre-wrap; font-size: 12px; line-height: 1.5; }
 .launch-advanced summary { font-weight: 600; }
 .launch-error { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid #ecc9c9; border-radius: 8px; background: #fff2f2; color: #8f3434; }
 .launch-error[hidden] { display: none; }
@@ -6903,6 +6913,7 @@ body:has(.studio-shell) { background: #f6f5f2; }
 .lang-toggle:hover { background: #eff4e8; }
 .lang-toggle .is-active { color: #566b46; font-weight: 700; }
 .lang-toggle-corner { position: fixed; top: 14px; right: 16px; z-index: 20; }
+.host-warning ~ * .lang-toggle-corner { position: static; float: right; justify-self: end; }
 
 /* Run monitor and launch queue ------------------------------------------- */
 .launch-header nav { display: flex; gap: 14px; align-items: center; }
@@ -6928,6 +6939,7 @@ body:has(.studio-shell) { background: #f6f5f2; }
 .run-card header a { color: #30352f; font-size: 15px; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
 .run-card header a:hover { text-decoration: underline; }
 .run-badge { flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; background: #eef0ea; color: #5d6457; font-size: 12px; font-weight: 650; }
+.run-badge.no-sandbox { background: #fff3d6; color: #714d0c; }
 .run-badge[data-status="running"] { background: #e3f1dc; color: #2f6a2f; }
 .run-badge[data-status="stopping"], .run-badge[data-status="queued"], .run-badge[data-status="starting"], .run-badge[data-status="harness_error"], .run-badge[data-status="scene_untestable"], .run-badge[data-status="author_unfinished"] { background: #fff3d6; color: #7d5a14; }
 .run-badge[data-status="passed"] { background: #dff3e8; color: #16653b; }

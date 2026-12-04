@@ -1,0 +1,22 @@
+{
+  "code_root": "/user/experiments/benchmark_sandbox_20260927/releases/20260929-unbounded-offline-01/code",
+  "module_sha256": {
+    "__init__.py": "66fefe753d215bfaa0511b80473d535bb532c4149db7a1f7cc9007451adf91c0",
+    "__main__.py": "b98dccb13f976ab57f28f92c62df5ad8187b67008bb0642f69062f6bca956ed9",
+    "attack_probe.py": "2b2483dcd096625ff3da1a7f58f87f6a085d943f2616b02381fbb9566928b3f9",
+    "execution.py": "3935978582ff694e818132af4269e8dabd466ab25ea8d0cdd72479b18fbb4645",
+    "launch.py": "99728e0ad6885cc828d44131dd4b18b376ec1b4050395f1a2cbd00a9125ca6d9",
+    "nsjail.py": "15c892c3d217103626c5cce2443c7389af0770ff85eaa47c6e0fe7af1c8ced9e",
+    "policy.py": "bb53051acc425d7f659efae2a56879bf8d97b70f1238e37bc173d777f1c89f4d",
+    "provider_auth.py": "503886628114868e73b08262aec44685110994d706e063aa162f0b3002682d4e",
+    "runner.py": "02a786b93a736cc89ed2e1a4656110d69ef84191c95aefec17eb24c8cd1aa6a8",
+    "snapshot.py": "bc3542c8d47b98122b3ee8696d3896282781f187fab71e9b89aa5420cb2b49e6",
+    "srt.py": "56d7a975cb6f73319db2caec5feb9ecbe274db1fe9d4ad7a46618115d92f0adf",
+    "upstream_verify.py": "3ca8b9833f9bd62d7fdef1b33916b52429e8c9929cc93b683465f0b61436e4df",
+    "verify.py": "7498439219f8e61ed507c36c1bd9f503a839934f62cf0600de79b122700355b2",
+    "wsl.py": "4a4b39598d191dfaaba035c21e47408d28bfff3a2b167e179b375656fe4dd048"
+  },
+  "reviewed_scope": "Existing immutable public adapter release; this run keeps a finite720-second online budget",
+  "source_of_signature_observation": "cursor-tiny-toolturn01/cancellable-release-public02.json",
+  "expected_parameter": "cancel_event"
+}

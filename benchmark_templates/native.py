@@ -1,7 +1,7 @@
-# 公共执行器：所有设计共用这一份，judge 不必重写。
-# 阅读顺序：先看 NativeModel（适配器交什么），再看 Operation（怎么操作），
-# 最后看 run（每一步怎么跑）。main 是命令行入口。
-# 它负责实际推进和记录；当前只做试跑，不给完整 Benchmark 判 PASS。
+# Common executor: all designs share this one copy, so the judge does not need to rewrite it.
+# Reading order: first NativeModel (what the adapter hands over), then Operation (how to operate),
+# and last run (how each step runs). main is the command-line entry.
+# It is responsible for actually advancing and recording; currently it only does trial runs and does not give a PASS for the complete Benchmark.
 """Experimental common PyChrono runner. Adapters bind source objects and laws.
 
 No benchmark PASS is issued. Fixed protocol, stepping and native observations
@@ -21,47 +21,47 @@ import time
 
 
 def canonical_time(value):
-    """统一协议时刻到皮秒精度，仅消除0.3累加的浮点差，不是物理通过容差。"""
+    """Unify the protocol times to picosecond precision, only to eliminate floating-point differences from accumulating 0.3; it is not a physical pass tolerance."""
     if isinstance(value, (int, float)) and math.isfinite(value):
         return round(value, 12)
     return value
 
 
-# 按文件路径导入原工程/适配器，返回模块，随后可调用其中的类和函数。
-# 注意：导入会执行文件顶层代码；源文件应将自行运行测试的代码放在 main 保护内。
+# Import the original project/adapter by file path and return the module, after which its classes and functions can be called.
+# Note: importing executes the top-level code of the file; the source file should put code that runs its own tests inside a main guard.
 def load_source_module(path):
-    path = Path(path).resolve(strict=True)  # 文件必须存在，转为绝对路径
-    sys.path.insert(0, str(path.parent))  # 让原工程能找到旁边的 mechanism.py 等依赖
+    path = Path(path).resolve(strict=True)  # The file must exist; convert to an absolute path
+    sys.path.insert(0, str(path.parent))  # Let the original project find dependencies next to it such as mechanism.py
     name = f"source_{path.stem}_{len(sys.modules)}"
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)  # 真正执行导入；不会自动调用其 main()
+    spec.loader.exec_module(module)  # Actually performs the import; does not automatically call its main()
     return module
 
 
 @dataclass
 class Signal:
-    # 一个“观测通道”：指定从哪个原生物理对象读哪种量。
-    # dataclass 自动生成初始化方法，所以可以写 Signal(某根轴, 'shaft_angle')。
-    obj: Any  # PyChrono 对象，不是零件名字符串
-    kind: str  # 角度/位置/速度；由下面 read() 选择读取方法
-    sign: float = 1.0  # 只允许翻转方向，不能放大运动来让机械显得合格
-    reference: Any = None  # 可选的原生参考刚体；不默认把它固定
+    # An observation channel: specifies which kind of quantity to read from which native physical object.
+    # dataclass The initializer is auto-generated, so one can write Signal(some axis, 'shaft_angle'). 
+    obj: Any  # PyChrono An object, not a part name string
+    kind: str  # Angle/position/velocity; the reading method is chosen by read() below
+    sign: float = 1.0  # Only flipping the direction is allowed; motion must not be amplified to make the machine look qualified
+    reference: Any = None  # Optional native reference rigid body; it is not fixed by default
     axis: tuple = (0.0, 0.0, 1.0)
     _last_angle: float | None = field(default=None, init=False)
     _unwrapped: float = field(default=0.0, init=False)
 
     def read(self):
-        # 从求解器里的真实对象读取；judge 不提供自己算出的“通过结果”。
+        # Read from the real object in the solver; the judge does not provide a pass result computed by itself.
         if self.kind in ("shaft_angle", "shaft_position"):
-            # 原生 ChShaft 的 GetPos() 是广义坐标：通常是 rad；
-            # 历史重物组件把它用于位移坐标，此时量纲由原模型定义为 m。
+            # GetPos() of the native ChShaft is a generalized coordinate: usually rad;
+            # legacy weight components use it as a displacement coordinate, in which case the dimension is defined by the original model as m.
             value = self.obj.GetPos()
         elif self.kind == "shaft_speed":
-            value = self.obj.GetPosDt()  # 对应坐标对时间的导数
+            value = self.obj.GetPosDt()  # Time derivative of the corresponding coordinate
         elif self.kind == "source_scalar":
-            # 少量特殊观测钩子；必须读取已审源状态，不能返回期望运动或通过标签。
+            # A few special observation hooks; they must read approved source state and must not return an expected motion or a pass label.
             value = self.obj()
         elif self.kind in ("body_position", "body_speed"):
             vector = (
@@ -99,7 +99,7 @@ class Signal:
                 q = self.obj.GetRot()
                 if self.reference is not None:
                     q = self.reference.GetRot().GetConjugate() * q
-                # 固定轴运动的连续扭转角；不是通用3D姿态误差。
+                # Continuous twist angle of a fixed-axis motion; not a general 3D pose error.
                 raw = 2 * math.atan2(
                     q.e1 * axis[0] + q.e2 * axis[1] + q.e3 * axis[2], q.e0
                 )
@@ -118,31 +118,31 @@ class Signal:
                 "Signal sign must be +1 or -1; arbitrary rescaling is not allowed"
             )
         value = float(value) * self.sign
-        if not math.isfinite(value):  # NaN/无穷大意味着数值结果不能正常使用
+        if not math.isfinite(value):  # NaN/Infinity means the numerical result cannot be used normally
             raise RuntimeError("Nonfinite native signal")
         return value
 
 
 @dataclass
 class Actuator:
-    # 一个“施力入口”：源轴载荷、刚体施力或刚体力矩；不强设输出运动。
-    obj: Any  # 被正常操作的原生轴或刚体
+    # A force application entry: source axis load, rigid body force or rigid body torque; the output motion is not forced.
+    obj: Any  # The native axis or rigid body being normally operated
     kind: str  # shaft / body_force / body_torque
     reference: Any = None
     axis: tuple = (0.0, 0.0, 1.0)
     point_local: tuple = (0.0, 0.0, 0.0)
-    coordinate_offset: float = 0.0  # 源关节以装配态为零时，显式扣除该已记录初值
+    coordinate_offset: float = 0.0  # When the source joint is zero in the assembled state, explicitly subtract this recorded initial value
     react_on_reference: bool = (
-        True  # 内部成对操作为True；外部人力只用参考系测量时为False
+        True  # True for internal paired operation; when external human force is measured only with a reference frame, it is False
     )
-    # 记住公共执行器上一周期加了多少力；init=False 表示 judge 不填这个运行状态。
+    # Remember how much force the common executor applied in the previous cycle; init=False means the judge does not fill in this runtime state.
     _last_input: float = field(default=0.0, init=False)
     _accumulator: Any = field(default=None, init=False)
     _reaction_accumulator: Any = field(default=None, init=False)
     _position_signal: Any = field(default=None, init=False)
 
     def coordinate(self):
-        # 控制器需要当前实际位置，判断离目标还差多少、是否到达行程终点。
+        # The controller needs the current actual position to judge how far from the target it is and whether the end of travel has been reached.
         if self.kind == "body_force":
             from simulation_ready_cad_workflow.validation_pipeline.mechanism.pychrono_core import (
                 load_pychrono_core,
@@ -212,8 +212,8 @@ class Actuator:
         return float(self.obj.GetPosDt())
 
     def clear_input(self):
-        # 只撤销“我们上一周期加的人工输入”，保留原模型自身的载荷。
-        # 之后原工程会重算内部力；不能把发条力和重力也一并清掉。
+        # Only withdraw the manual input that we added in the previous cycle, and keep the load of the original model itself.
+        # The original project will recompute internal forces afterwards; the spring motor force and gravity must not be cleared along with it.
         if self.kind in ("body_force", "body_torque"):
             if self._accumulator is not None:
                 self.obj.EmptyAccumulator(self._accumulator)
@@ -226,7 +226,7 @@ class Actuator:
     def add_input(self, effort):
         if not math.isfinite(effort):
             raise ValueError("Nonfinite input effort")
-        # 在已有内部载荷上叠加本周期人工输入，而不是覆盖原模型载荷。
+        # Superimpose this cycle manual input on the existing internal loads instead of overwriting the original model loads.
         if self.kind in ("body_force", "body_torque"):
             from simulation_ready_cad_workflow.validation_pipeline.mechanism.pychrono_core import (
                 load_pychrono_core,
@@ -265,27 +265,27 @@ class Actuator:
 
 @dataclass
 class Operation:
-    # 一次有限操作：对谁施力、何时开始/结束、怎么控制、力度多大。
-    # 对转轴而言：位置 rad、速度 rad/s、力矩 N·m；时间均为秒。
-    actuator: str  # 对应 NativeModel.actuators 中的键，如 going_wind
-    start_s: float  # 开始时刻，包含该时刻
-    end_s: float  # 结束时刻，从该时刻起不再施加输入
-    mode: str  # effort=给力矩，speed=追踪速度，position=追踪位置
-    value: float  # 对应模式的力矩/目标速度/目标位置
-    max_effort: float  # 力度上限：即使目标没达到，也不无限加力
-    gain: float = 0.0  # 偏差乘这个系数，得到纠偏力度
-    damping: float = 0.0  # 速度阻尼：速度越大，扣除的力度越大
-    min_effort: float | None = None  # None 允许正负对称；0 表示只往一个方向施力
-    stop_at: float | None = None  # 可选行程终点；到达后本次操作不再启动
-    stop_direction: int = 1  # +1 表示达到上界停止，-1 表示达到下界停止
-    bias_effort: float = 0.0  # 源正常操作的前馈力；与反馈一起受同一总上限限制
+    # One finite operation: whom to apply force to, when to start/end, how to control, and how large the force is.
+    # For a rotary axis: position rad, velocity rad/s, torque N m; time is all in seconds.
+    actuator: str  # Corresponds to a key in NativeModel.actuators, such as going_wind
+    start_s: float  # Start time, inclusive of that time
+    end_s: float  # End time; no input is applied from that time on
+    mode: str  # effort=torque gives a torque, speed = track speed, position = track position
+    value: float  # Torque/target speed/target position of the corresponding mode
+    max_effort: float  # Force upper limit: even if the target is not reached, force is not increased without bound
+    gain: float = 0.0  # The deviation multiplied by this coefficient gives the correction force
+    damping: float = 0.0  # Velocity damping: the greater the velocity, the more force is subtracted
+    min_effort: float | None = None  # None Positive and negative symmetric is allowed; 0 means force is applied in one direction only
+    stop_at: float | None = None  # Optional end of travel; once reached, this operation is not started again
+    stop_direction: int = 1  # +1 means stop on reaching the upper limit, -1 means stop on reaching the lower limit
+    bias_effort: float = 0.0  # Feedforward force of the source normal operation; together with the feedback it is bounded by the same total upper limit
 
     def __post_init__(self):
         self.start_s = canonical_time(self.start_s)
         self.end_s = canonical_time(self.end_s)
 
     def validate(self):
-        # 开始仿真前检查操作参数：不能有空值、无穷大、反向时间窗等。
+        # Check the operation parameters before starting simulation: no empty values, infinities, reversed time windows, etc.
         values = [
             self.start_s,
             self.end_s,
@@ -315,7 +315,7 @@ class Operation:
             raise ValueError("min_effort outside effort limit")
 
     def effort(self, q, speed):
-        # q、speed 都来自本步实际状态。这里只算应施加的力，不直接修改位置/速度。
+        # q, speed all come from the actual state of this step. Only the force to apply is computed here; position/velocity are not modified directly.
         if self.mode == "resistance":
             raw = -abs(self.value) * (1 if speed > 0 else -1 if speed < 0 else 0)
         elif self.mode == "effort":
@@ -325,27 +325,27 @@ class Operation:
         else:
             raw = self.gain * (self.value - q) - self.damping * speed
         raw += self.bias_effort
-        # 将计算结果夹在允许范围内；这是“有限力度”的实现位置。
+        # Clamp the computed result within the allowed range; this is where the finite force is implemented.
         low = -self.max_effort if self.min_effort is None else self.min_effort
         return min(self.max_effort, max(low, raw))
 
 
 @dataclass
 class NativeModel:
-    # 适配器只需交回这个对象，公共执行器就知道该操作、测量什么。
-    system: Any  # 原工程完整建立的原生 ChSystem
-    signals: dict[str, Signal]  # 名称 → 观测通道；不是全部机械零件清单
-    actuators: dict[str, Actuator]  # 名称 → 人工操作入口
-    before_step: Callable | None = None  # 每步求解前，更新原工程内部力；不推进时间
-    after_step: Callable | None = None  # 每步求解后，同步原工程缓存状态；不推进时间
-    keepalive: Any = None  # 持有原模型，避免其 Python 对象过早被释放
-    scope: str = ""  # 说明仿真范围，例如“仅走时组件”
-    initial_state: str = ""  # 说明初始储能/准备状态，避免误称为从零上弦
-    commit_inputs: Callable | None = None  # 所有人工输入加入后刷新源力缓存，不推进时间
+    # The adapter only needs to return this object, and the common executor knows which operations to perform and what to measure.
+    system: Any  # The native object fully built by the original project ChSystem
+    signals: dict[str, Signal]  # Name -> observation channel; not a list of all machine parts
+    actuators: dict[str, Actuator]  # Name -> manual operation entry
+    before_step: Callable | None = None  # Before each solver step, update the internal forces of the original project; do not advance time
+    after_step: Callable | None = None  # After each solver step, synchronize the cached state of the original project; do not advance time
+    keepalive: Any = None  # Hold the original model to avoid its Python objects being released too early
+    scope: str = ""  # Describes the simulation scope, for example only the timekeeping component
+    initial_state: str = ""  # Describes the initial stored energy/preparation state, to avoid wrongly claiming a wind-up from zero
+    commit_inputs: Callable | None = None  # Refresh the source force cache after all manual inputs are added; do not advance time
     task_evidence_gaps: dict[str, str] = field(
         default_factory=dict
-    )  # 原功能缺少的物理证据；有数值也不得升级整项通过
-    # 每步可记录多条真实接触/拨动事件；标量曲线不足以保存同时发声的部件身份。
+    )  # Physical evidence missing from the original function; even with numerical values, the whole item must not be upgraded to pass
+    # Multiple real contact/plucking events can be recorded per step; a scalar curve is not enough to preserve the identity of parts sounding simultaneously.
     observation_events: list[dict] = field(default_factory=list)
     _default_update_api: str | None = field(default=None, init=False)
 
@@ -363,7 +363,7 @@ def run(
 ):
     duration_s = canonical_time(duration_s)
     sample_times = tuple(canonical_time(t) for t in sample_times)
-    # 1. 核对本次任务实际声明的必需输入与观测，不写死某种机械。
+    # 1. Check the required inputs and observations actually declared by this task, without hard-coding a particular machine.
     if not all(math.isfinite(x) and x > 0 for x in (duration_s, step_s)):
         raise ValueError("Positive finite duration/step required")
     if step_s > duration_s:
@@ -371,13 +371,13 @@ def run(
     for required in required_signals:
         if required not in model.signals:
             raise ValueError(f"Missing required observable: {required}")
-    # 未绑定秒针只是不记录它，不会从原机械模型中删除任何部件。
+    # An unbound second hand is only not recorded; no part is deleted from the original machine model.
     for op in operations:
         op.validate()
         if op.actuator not in model.actuators:
             raise ValueError(f"Missing actuator: {op.actuator}")
     for i, a in enumerate(operations):
-        # 同一入口不能同时收到两条互相冲突的操作；不同入口可以并行操作。
+        # The same entry cannot receive two conflicting operations at the same time; different entries can be operated in parallel.
         for b in operations[i + 1 :]:
             if a.actuator == b.actuator and max(a.start_s, b.start_s) < min(
                 a.end_s, b.end_s
@@ -386,19 +386,19 @@ def run(
                     "Overlapping commands on one actuator require a reviewed combined operation"
                 )
     if abs(float(model.system.GetChTime())) > 1e-12:
-        # 仿真时钟从 0 开始；这不要求模型储能为 0，预加载应记在 initial_state。
+        # The simulation clock starts from 0; this does not require the model stored energy to be 0, and the preload should be recorded in initial_state.
         raise ValueError("Expected a freshly constructed system at t=0")
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=False)  # 使用新目录，避免覆盖旧试验
+    output.mkdir(parents=True, exist_ok=False)  # Use a new directory to avoid overwriting old trials
     from .passive_resistance import ResistanceLoads
     resistance = ResistanceLoads(model, operations)
-    # 默认将最后一条准备操作的结束时刻视为“全部松手”。
+    # By default the end time of the last preparation operation is regarded as the release of everything.
     prep_end = (
         max((op.end_s for op in operations), default=0.0)
         if preparation_end_s is None
         else preparation_end_s
     )
-    # 2. 先保存本次配置。protocol 是输出记录，不是要求用户填写的新输入格式。
+    # 2. Save this configuration first. protocol is an output record, not a new input format that users are required to fill in.
     protocol = {
         "duration_s": duration_s,
         "step_s": step_s,
@@ -417,13 +417,13 @@ def run(
     (output / "protocol.json").write_text(
         json.dumps(protocol, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    started = time.perf_counter()  # 记录真实耗时，区别于仿真里的秒数
+    started = time.perf_counter()  # Record the real elapsed time, as distinct from the seconds in the simulation
     initial = {name: signal.read() for name, signal in model.signals.items()}
     last = initial.copy()
-    release_state = initial.copy() if prep_end == 0 else None  # 松手瞬间的读数
-    stopped, events = set(), []  # 已停止的操作编号，以及停止等事件
+    release_state = initial.copy() if prep_end == 0 else None  # Reading at the instant of release
+    stopped, events = set(), []  # The numbers of stopped operations, and events such as stopping
     steps, now = 0, 0.0
-    # 步进不能跨过操作开始/结束时刻，必要时最后一步缩短。
+    # A step must not cross an operation start/end time; the last step is shortened when necessary.
     boundaries = sorted(
         {
             duration_s,
@@ -437,8 +437,8 @@ def run(
         }
     )
     status, error = "running", None
-    # 审核用原生刚体位姿：每20ms及试验边界保存，便于从原CAD重放。
-    # 这只是采样可视证据，不冒充逐步原BRep穿透审计。
+    # Native rigid body poses for review: saved every 20 ms and at trial boundaries, convenient for replay from the original CAD.
+    # This is only sampled visual evidence and does not pose as a step-by-step audit of original BRep penetration.
     pose_bodies = getattr(model, "objects", {}).get("bodies", {})
     pose_stream = (
         (output / "body_poses.jsonl").open("w", encoding="utf-8")
@@ -469,7 +469,7 @@ def run(
     record_poses(0.0)
     pose_next = 0.02
     try:
-        # 3. 创建轨迹表：实际时间、阶段、真实观测，以及每个入口的人工输入。
+        # 3. Create the trajectory table: actual time, phase, real observations, and the manual input of each entry.
         with (output / "motion.csv").open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream)
             writer.writerow(
@@ -495,14 +495,14 @@ def run(
                 ]
             )
             while now < duration_s - 1e-12:
-                # 这些很小的时间容差只处理浮点舍入，不是机械功能的通过容差。
+                # These very small time tolerances only handle floating-point rounding and are not pass tolerances for mechanical function.
                 boundary = next(t for t in boundaries if t > now + 1e-12)
                 dt = min(step_s, boundary - now)
                 for actuator in model.actuators.values():
                     actuator.clear_input()
                 resistance.clear()
                 if model.before_step:
-                    # 顺序很重要：撤销旧人工输入 → 更新内部力 → 加新人工输入。
+                    # The order matters: withdraw old manual input -> update internal forces -> add new manual input.
                     model.before_step(now, dt)
                 if abs(float(model.system.GetChTime()) - now) > 1e-10:
                     raise RuntimeError(
@@ -510,7 +510,7 @@ def run(
                     )
                 applied = {name: 0.0 for name in model.actuators}
                 for index, op in enumerate(operations):
-                    # 未到时间、已经结束、已达到行程终点的操作，都不再施力。
+                    # Operations that have not reached their time, have already ended, or have reached the end of travel apply no more force.
                     if not op.start_s <= now < op.end_s - 1e-12 or index in stopped:
                         continue
                     actuator = model.actuators[op.actuator]
@@ -519,7 +519,7 @@ def run(
                         op.stop_at is not None
                         and op.stop_direction * (q - op.stop_at) >= 0
                     ):
-                        # 记住“本次已停止”；之后即使轴稍微回弹，也不重新启动操作。
+                        # Remember that it has stopped this time; afterwards, even if the axis rebounds slightly, the operation is not restarted.
                         stopped.add(index)
                         events.append(
                             {
@@ -534,8 +534,8 @@ def run(
                         resistance.prepare(op.actuator, op, dt)
                     else:
                         actuator.add_input(applied[op.actuator])
-                # 原生刚体累加器需要在“当前步全部内力+外部操作”齐备后刷新。
-                # 源模型可提供专门提交钩子；不能在加人工输入前就捕获最终力缓存。
+                # The native rigid body accumulator needs to be refreshed after all internal forces of the current step plus external operations are in place.
+                # The source model can provide a dedicated commit hook; the final force cache must not be captured before adding the manual input.
                 if model.commit_inputs:
                     model.commit_inputs(now, dt)
                 elif any(
@@ -556,8 +556,8 @@ def run(
                 if abs(float(model.system.GetChTime()) - now) > 1e-10:
                     raise RuntimeError("Input commit advanced physics")
                 result = model.system.DoStepDynamics(dt)
-                # 这是整个公共执行器唯一推进物理时间的地方。
-                # 核对求解器确实推进了 dt；程序运行过不等于物理计算成功。
+                # This is the only place in the whole common executor that advances physical time.
+                # Verify that the solver indeed advanced dt; the program having run does not mean the physics computation succeeded.
                 advanced = float(model.system.GetChTime())
                 if (
                     result is False
@@ -573,14 +573,14 @@ def run(
                     model.after_step(advanced, dt)
                 if abs(float(model.system.GetChTime()) - advanced) > 1e-10:
                     raise RuntimeError("Source after_step advanced physics")
-                # 在真实求解到达边界后，给记录使用协议的精确边界标签；
-                # native_time_s 另存原生浮点时刻，不改物理状态或求解时钟。
+                # After the real solve reaches the boundary, give the record the exact protocol boundary label;
+                # native_time_s separately save the native floating-point time, without changing the physical state or the solver clock.
                 now = boundary if abs(advanced - boundary) <= 1e-10 else advanced
                 steps += 1
                 last = {name: signal.read() for name, signal in model.signals.items()}
                 if release_state is None and now >= prep_end - 1e-12:
                     release_state = last.copy()
-                # 每行输入是“刚完成的这一小步”施加的量；观测是该步结束后的状态。
+                # Each row of input is the quantity applied in the small step just completed; the observation is the state after that step ends.
                 writer.writerow(
                     [
                         now,
@@ -597,16 +597,16 @@ def run(
                     while pose_next <= now + 1e-12:
                         pose_next += 0.02
                 if steps % 100 == 0:
-                    stream.flush()  # 周期性落盘，长运行中也能查看已完成的部分
+                    stream.flush()  # Write to disk periodically, so the completed part can be viewed even in a long run
             status = "completed"
     except Exception as exc:
-        # 保留失败原因并继续向调用者抛错，不能把异常吞掉当作成功。
+        # Keep the failure reason and continue to raise the error to the caller; the exception must not be swallowed and treated as success.
         status, error = "execution_error", f"{type(exc).__name__}: {exc}"
         raise
     finally:
         if pose_stream is not None:
             pose_stream.close()
-        # 4. 成功或失败都撤去本执行器的人工输入，并保存已完成的观测。
+        # 4. On success or failure, withdraw the manual input of this executor and save the observations already completed.
         for actuator in model.actuators.values():
             actuator.clear_input()
         resistance.clear()
@@ -620,7 +620,7 @@ def run(
             "initial": initial,
             "final": last,
             "release_state": release_state,
-            # 每个通道分别做“末值减松手值”；速度通道得到速度差，不是位移。
+            # Each channel takes the final value minus the release value separately; a velocity channel yields a velocity difference, not a displacement.
             "delta_after_release": (
                 None
                 if release_state is None
@@ -636,8 +636,8 @@ def run(
 
 
 def main():
-    # 命令行入口：指定适配器、原工程目录、步长和新输出目录。
-    # --observe 默认观察 5 秒；--duration 仅用于显式指定更短的启动前缀。
+    # Command-line entry: specify the adapter, the original project directory, the step size and the new output directory.
+    # --observe Observe 5 seconds by default; --duration is only for explicitly specifying a shorter start-up prefix.
     parser = argparse.ArgumentParser()
     parser.add_argument("--adapter", type=Path, required=True)
     parser.add_argument("--source", type=Path, required=True)
@@ -650,16 +650,16 @@ def main():
     )
     parser.add_argument("--observe", type=float, default=5.0)
     args = parser.parse_args()
-    # 允许适配器用 from common_runtime import ... 获取同一份公共定义。
+    # Allow the adapter to obtain the same common definitions with from common_runtime import ...
     sys.modules.setdefault("common_runtime", sys.modules[__name__])
     adapter = load_source_module(args.adapter)
     model = adapter.build(
         args.source, args.step
-    )  # judge 的接入部分：加载原模型、绑定对象
-    operations = adapter.preparation()  # judge 填的有限准备操作列表
+    )  # judge The integration part of: load the original model, bind the objects
+    operations = adapter.preparation()  # judge The finite list of preparation operations to fill in
     prep_end = max((op.end_s for op in operations), default=0.0)
     duration = args.duration if args.duration is not None else prep_end + args.observe
-    # 从这里开始，统一走公共流程；judge 不再自己写时间循环或记录逻辑。
+    # From here on, follow the common flow uniformly; the judge no longer writes its own time loop or recording logic.
     result = run(
         model,
         operations,
@@ -680,5 +680,5 @@ def main():
 
 
 if __name__ == "__main__":
-    # 直接执行本文件才启动；被适配器 import 时不启动。
+    # Started only when this file is executed directly; not started when imported by an adapter.
     main()

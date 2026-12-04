@@ -3,19 +3,22 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+from functools import wraps
 import json
 import os
 from pathlib import Path
 import shutil
+import sys
 
 from ..cold_start.runtime_status import RuntimeHeartbeat
-from ..cold_start.worker_factory import WORKER_PROVIDERS, create_worker, default_worker_model, normalize_worker_provider
+from ..cold_start.worker_factory import WORKER_PROVIDERS, create_worker, default_worker_model, normalize_worker_provider, saved_worker_provider, worker_provider as provider_argument
 from ..mechanism.io import write_json_atomic
+from . import bench, host_mode, modes
 from .contracts import load_scene
 from .task_adaptation import initial_task_criteria
 from .project_isolation import CODE_ROOT, ENV_VISUAL, harness_umask
 from .frozen_experiment import install_experiment, load_experiment, author_instructions, validate_experiment
-from .workflow import SlimWorkflow, digest, assert_inactive, ActiveWorkflowError
+from .workflow import SlimWorkflow, digest, assert_inactive, ActiveWorkflowError, prepare_run_host
 from .budget import recommended_limits
 from .construction_budget import BUDGET_HOURS
 from .run_hooks import after_run
@@ -43,11 +46,15 @@ def create_project(workspace: Path, project_id: str, task: str, title: str | Non
     (project/"runs"/"r01"/"design").mkdir(parents=True)
     (project/"task.md").write_text(task,encoding="utf-8")
     now=datetime.now(timezone.utc).isoformat()
-    write_json_atomic(project/"workflow.json",{
+    state={
         "schema_version":"slim_harness_workflow_v1","request":{"project_id":project_id,"title":title or project_id,"brief":task},
         "revision":1,"phase":"criteria","started_at":now,"updated_at":now,
         "events":[],"complete_instance_pass":False,"elapsed_seconds":0.,
-    })
+    }
+    marking=host_mode.run_marking(workspace)
+    if marking is not None:
+        state["isolation"]=marking
+    write_json_atomic(project/"workflow.json",state)
     return project
 
 
@@ -99,22 +106,48 @@ def _tier_name(tier):
     return getattr(tier,"name",tier)
 
 
+def _check_start_host(start_run):
+    # A refused command cannot enter the post-run publication hook, even on failure.
+    @wraps(start_run)
+    def checked(workspace, project_id, task=None, **options):
+        if host_mode.native_windows():
+            if options.get("template_family") or options.get("binding") or options.get("experiment_path") is not None:
+                host_mode.refuse_benchmark(workspace)
+            project = Path(workspace) / ".runtime_runs/projects" / project_id if project_id else None
+            modes.check_run_host(workspace, mode=options.get("mode"), task=task, project=project,
+                                 paths=(options.get("scene_path"), options.get("experiment_path")))
+        return start_run(workspace, project_id, task, **options)
+    return checked
+
+
+@_check_start_host
 @after_run
-def start(workspace,project_id,task=None,*,title=None,scene_path=None,executable="codex",experiment_path=None,worker_provider="codex",model=None,tier=None,task_adjustable=False,reasoning=None,reasoning_effort=None,budget_config=None,chrono_python=None,construction=None,mode=None,reviewer_provider=None,reviewer_model=None,reviewer_executable=None,reviewer_reasoning=None,feedback_mode="full",author_visual_policy="full",context_window=None,reviewer_context_window=None):
+def start(workspace,project_id,task=None,*,title=None,scene_path=None,executable=None,experiment_path=None,worker_provider="codex",model=None,tier=None,task_adjustable=False,reasoning=None,reasoning_effort=None,budget_config=None,chrono_python=None,construction=None,mode=None,template_family=None,custom_config=None,reviewer_provider=None,reviewer_model=None,reviewer_executable=None,reviewer_reasoning=None,feedback_mode="full",author_visual_policy="full",context_window=None,reviewer_context_window=None,binding=None):
     from ..benchmark_sandbox.visual_policy import validate as validate_visual_policy, WORKER_NO_VISUALS
     author_visual_policy=validate_visual_policy(author_visual_policy)
-    if author_visual_policy == WORKER_NO_VISUALS and normalize_worker_provider(worker_provider) != "codex":
+    worker_provider=normalize_worker_provider(worker_provider,workspace)
+    if author_visual_policy == WORKER_NO_VISUALS and worker_provider != "codex":
         raise ValueError("worker_no_visuals_v1 currently requires the original Codex author")
     from .execution import formal_sandbox_required
-    if author_visual_policy == WORKER_NO_VISUALS and not formal_sandbox_required():
+    if author_visual_policy == WORKER_NO_VISUALS and not formal_sandbox_required(workspace):
         # Only the formal sandbox installs the author's visual restrictions.
         raise ValueError("worker_no_visuals_v1 requires the formal sandbox; this installation runs locally")
     workspace=Path(workspace).resolve()
-    from . import modes
-    mode_configuration=modes.configure(mode) if mode else None
+    if binding is not None:
+        if mode not in ("benchmark","custom") or scene_path is not None:
+            raise ValueError("--binding applies to create with --mode benchmark or custom")
+        # Refuse an incompatible --reviewer-* option before anything is created.
+        modes.reviewer_request(worker_provider,model,reasoning_effort or reasoning,binding,workspace=workspace,
+            provider=reviewer_provider,reviewer_model=reviewer_model,reviewer_reasoning=reviewer_reasoning,
+            executable=reviewer_executable,reviewer_context_window=reviewer_context_window)
+    mode_configuration=modes.configure(workspace,mode,template_family,custom_config) if mode else None
+    if binding is not None and modes.arm_of(mode_configuration):
+        raise ValueError("Experiment arms have no template binding; do not combine them with --binding")
     if mode_configuration and (experiment_path or task_adjustable):
-        raise ValueError("Free creation owns task adaptation; do not combine it with --experiment/--adjustable")
-    task=modes.resolve_task(task)
+        raise ValueError("Selected template mode owns task adaptation; do not combine --experiment/--adjustable")
+    task=modes.resolve_task(workspace,mode_configuration,task)
+    unlimited=bool(mode_configuration and mode_configuration.get('changes',{}).get('unlimited_time'))
+    if unlimited:tier=None;construction=False
     if reasoning_effort is not None:
         reasoning=reasoning_effort
     if reasoning is not None and reasoning not in REASONING_EFFORTS:
@@ -125,15 +158,18 @@ def start(workspace,project_id,task=None,*,title=None,scene_path=None,executable
         raise ValueError("Adjustable task tradeoffs require an explicit budget tier")
     if experiment_path is not None:
         validate_experiment(json.loads(Path(experiment_path).read_text(encoding="utf-8-sig")),task)
-    if context_window is not None and normalize_worker_provider(worker_provider) not in {"codex", "dsh"}:
+    if context_window is not None and worker_provider not in {"codex", "dsh"}:
         raise ValueError("Explicit context windows require Codex or DSH")
-    context_reviewer = normalize_worker_provider(reviewer_provider or ("codex" if normalize_worker_provider(worker_provider) in {"codex", "cursor", "dsh"} else worker_provider))
+    default_reviewer = "codex" if worker_provider in {"codex", "cursor", "dsh"} else worker_provider
+    context_reviewer = worker_provider if binding is not None else normalize_worker_provider(reviewer_provider or default_reviewer,workspace)
     if reviewer_context_window is not None and context_reviewer not in {"codex", "dsh"}:
         raise ValueError("Explicit reviewer context windows require Codex or DSH")
     for value in (context_window, reviewer_context_window):
         if value is not None and (type(value) is not int or value <= 0):
             raise ValueError("Context window must be a positive integer")
     project=create_project(workspace,project_id,task,title)
+    if host_mode.unsandboxed(workspace):
+        print(host_mode.UNSANDBOXED_NOTE,file=sys.stderr,flush=True)
     if mode_configuration:modes.install(project,mode_configuration)
     building=bool(construction) if construction is not None else (scene_path is None and experiment_path is None and _tier_name(tier) in (None,"high"))
     if building and experiment_path is not None:
@@ -154,22 +190,26 @@ def start(workspace,project_id,task=None,*,title=None,scene_path=None,executable
     state["request"]["task_adjustable"]=bool(task_adjustable)
     state["request"]["construction"]=bool(building)
     if mode_configuration:state["request"]["mode"]=mode
+    from .experiment_arm import arm_of
+    arm=arm_of(mode_configuration)
+    if arm:
+        if experiment_path is not None or task_adjustable:
+            raise ValueError("Experiment arms do not use frozen Harness tests or adjustable review")
+        state["request"]["experiment_arm"]=arm
+        from .experiment_arm import prepare_isolated_workspace
+        prepare_isolated_workspace(workspace,project,arm,chrono_python=chrono_python)
     if building:state["request"]["tier"]=_tier_name(tier) or "high"
-    worker_provider=normalize_worker_provider(worker_provider)
-    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider)
+    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider,workspace=workspace)
     default_reasoning="high" if worker_provider in {"codex","dsh"} else "medium"
     state["request"].update(model=effective_model,worker_provider=worker_provider,
                             reasoning_effort=reasoning if reasoning is not None else default_reasoning,
                             chrono_python=chrono_python,feedback_mode=feedback_mode,
                             author_visual_policy=author_visual_policy)
-    for key, value in {"context_window": context_window, "reviewer_context_window": reviewer_context_window}.items():
-        if value is not None: state["request"][key] = value
-    if worker_provider in {"codex","cursor","dsh"}:
-        reviewer_provider=normalize_worker_provider(reviewer_provider) if reviewer_provider is not None else "codex"
-        if reviewer_model is None:reviewer_model=default_worker_model(reviewer_provider)
-        if reviewer_reasoning is None:reviewer_reasoning="medium"
-    for key,value in {"reviewer_provider":reviewer_provider,"reviewer_model":reviewer_model,"reviewer_executable":reviewer_executable,"reviewer_reasoning_effort":reviewer_reasoning}.items():
-        if value is not None:state["request"][key]=value
+    if context_window is not None: state["request"]["context_window"] = context_window
+    state["request"].update(modes.reviewer_request(
+        worker_provider,effective_model,state["request"]["reasoning_effort"],binding,workspace=workspace,provider=reviewer_provider,
+        reviewer_model=reviewer_model,reviewer_reasoning=reviewer_reasoning,executable=reviewer_executable,
+        context_window=context_window,reviewer_context_window=reviewer_context_window))
     if experiment_path is not None:
         state["request"]["frozen_experiment_sha256"]=install_experiment(project,Path(experiment_path))
     write_json_atomic(project/"workflow.json",state)
@@ -181,7 +221,8 @@ def start(workspace,project_id,task=None,*,title=None,scene_path=None,executable
                               reasoning=state["request"]["reasoning_effort"],feedback_mode=feedback_mode)
 
 
-def initialize_project(workspace,project,*,executable="codex",worker_provider="codex",model=None,tier=None,reasoning=None,feedback_mode="full"):
+def initialize_project(workspace,project,*,executable=None,worker_provider="codex",model=None,tier=None,reasoning=None,feedback_mode="full"):
+    prepare_run_host(workspace,project)
     assert_inactive(project)
     state=json.loads((project/"workflow.json").read_text(encoding="utf-8"))
     from .construction import recover_author_session
@@ -245,8 +286,8 @@ def initialize_project(workspace,project,*,executable="codex",worker_provider="c
                 summary(project,reason=annotated.get("status",""),result=annotated)
             return annotated
     state=json.loads((project/"workflow.json").read_text(encoding="utf-8"))
-    worker_provider=normalize_worker_provider(state["request"].get("worker_provider",worker_provider))
-    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider)
+    worker_provider=saved_worker_provider(state,"worker_provider",worker_provider,workspace)
+    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider,workspace=workspace)
     feedback_mode=state["request"].get("feedback_mode",feedback_mode)
     return SlimWorkflow(workspace,project,executable=executable,model=effective_model,
                         worker_provider=worker_provider,tier=tier,reasoning=effective_reasoning,
@@ -263,11 +304,11 @@ def _initialize_project(workspace,project,*,executable,worker_provider,model,bud
     submitted=state["request"].get("delivery_mode")=="submit"
     experiment=load_experiment(project)
     from .modes import settings as mode_settings,author_instructions as mode_instructions
-    worker_provider=normalize_worker_provider(state["request"].get("worker_provider",worker_provider))
-    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider)
+    worker_provider=saved_worker_provider(state,"worker_provider",worker_provider,workspace)
+    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider,workspace=workspace)
     from .construction import worker_for,policy_prompt,author_turn_timeout,construction_requested
     author=create_worker(provider=worker_provider,model=effective_model,reasoning_effort=reasoning,executable=executable,
-                          session_id=state.get("author_session_id"),disabled_features=("multi_agent","multi_agent_v2"))
+                          workspace=workspace,session_id=state.get("author_session_id"),disabled_features=("multi_agent","multi_agent_v2"))
     from .sandbox_binding import bind_worker
     author=bind_worker(author,workspace,project,'author',state.get('request',{}).get('author_visual_policy','full'),context_window=state['request'].get('context_window'))
     author=budget.worker(author)
@@ -308,27 +349,45 @@ def _initialize_project(workspace,project,*,executable,worker_provider,model,bud
             turn=next_turn("author")
             state.update(phase="author",active_turn={"id":turn.name,"directory":str(turn)})
             write_json_atomic(project/"workflow.json",state)
-            prompt=(f"Build the machine in {design}. Use any available modeling tool and preserve detailed, recognizable geometry. "
-                    f"Read {CODE_ROOT/'CAD_TOOLCHAIN.md'} and {CODE_ROOT/'simulation_ready_cad_workflow/validation_pipeline/slim_harness/README.md'}. "
-                    "This is the slim scene interface: deliver scene.json and source geometry. "
-                    +author_instructions(project)+
-                    "No legacy project/package/template/role contracts are required. The program owns collider generation, "
-                    "physics, images, motion, time and Token; do not write verdicts or update the dashboard. "
-                    +("Define meaningful initial simulation tasks yourself. There is no initial, preflight or final model review. "
-                      "Only later changes to simulation tasks receive time-limited advice; you decide from that advice while all code gates remain binding. "
-                      if not mode_settings(project) else mode_instructions(project))+
-                    "Use the fixed CAD Python if authoring CAD. Do not modify task, criteria, or Harness code. "
-                    "Geometry starts in assembled world coordinates. Preserve failed source revisions and return ready "
-                    "when the delivery is complete. Report a missing physical capability rather than claiming unsupported evidence.\n"
-                    +(policy_prompt(project) if construction_requested(project) else '')+
-                    mode_instructions(project)+
-                    ('\nPrevious incomplete turn: '+json.dumps(state['last_construction_feedback'],ensure_ascii=False)+'\nChoose a different supported construction strategy now.\n' if state.get('last_construction_feedback') else '')+
-                    f"TASK:\n{task}\n"
-                    f"FROZEN CRITERIA:\n{(project/'criteria.json').read_text(encoding='utf-8')}")
-            result=author.run_turn(design,prompt,turn,author_turn_timeout(project))
+            configuration=mode_settings(project)
+            from .experiment_arm import arm_of as _arm_of, author_prompt, isolated_root
+            arm=_arm_of(configuration) or state["request"].get("experiment_arm")
+            if arm:
+                isolated=isolated_root(workspace,project.name)
+                if not isolated.is_dir():
+                    from .experiment_arm import prepare_isolated_workspace
+                    isolated=prepare_isolated_workspace(workspace,project,arm,chrono_python=state["request"].get("chrono_python"))
+                prompt=author_prompt(task,isolated,state.get("last_construction_feedback"))
+                result=author.run_turn(isolated,prompt,turn,author_turn_timeout(project))
+            else:
+                task_prefix=(task+"\n\nHARNESS EXECUTION INSTRUCTIONS:\n" if configuration and configuration.get("startup_prompt") else "")
+                prompt=(task_prefix+f"Build the machine in {design}. Use any available modeling tool and preserve detailed, recognizable geometry. "
+                        f"Read {CODE_ROOT/'CAD_TOOLCHAIN.md'} and {CODE_ROOT/'simulation_ready_cad_workflow/validation_pipeline/slim_harness/README.md'}. "
+                        "This is the slim scene interface: deliver scene.json and source geometry. "
+                        +author_instructions(project)+
+                        "No legacy project/package/template/role contracts are required. The program owns collider generation, "
+                        "physics, images, motion, time and Token; do not write verdicts or update the dashboard. "
+                        +("Define meaningful initial simulation tasks yourself. There is no initial, preflight or final model review. "
+                          "Only later changes to simulation tasks receive time-limited advice; you decide from that advice while all code gates remain binding. "
+                          if not mode_settings(project) else mode_instructions(project))+
+                        "Use the fixed CAD Python if authoring CAD. Do not modify task, criteria, or Harness code. "
+                        "Geometry starts in assembled world coordinates. Preserve failed source revisions and return ready "
+                        "when the delivery is complete. Report a missing physical capability rather than claiming unsupported evidence.\n"
+                        +(policy_prompt(project) if construction_requested(project) else '')+
+                        mode_instructions(project)+
+                        ('\nPrevious incomplete turn: '+json.dumps(state['last_construction_feedback'],ensure_ascii=False)+'\nChoose a different supported construction strategy now.\n' if state.get('last_construction_feedback') else '')+
+                        ("" if task_prefix else f"TASK:\n{task}\n")+
+                        f"FROZEN CRITERIA:\n{(project/'criteria.json').read_text(encoding='utf-8')}")
+                result=author.run_turn(design,prompt,turn,author_turn_timeout(project))
             state["events"].append({"kind":"author","at":datetime.now(timezone.utc).isoformat(),"result":{**result,"turn_directory":str(turn)}})
             state["author_session_id"]=author.session_id
             if result["status"]=="ready":state.pop("first_pass_handoff",None)
+            if arm:
+                state.update(phase="author_complete" if result["status"]=="ready" else "author_followup",
+                             stop_reason="" if result["status"]=="ready" else result["status"],
+                             active_turn={})
+                write_json_atomic(project/"workflow.json",state)
+                return {**result, "experiment_arm": arm, "complete_instance_pass": False}
             if result["status"]!="ready":
                 if construction_requested(project):
                     write_json_atomic(project/"workflow.json",state)
@@ -341,8 +400,18 @@ def _initialize_project(workspace,project,*,executable,worker_provider,model,bud
     return None
 
 
+def _check_resume_host(resume_run):
+    @wraps(resume_run)
+    def checked(workspace, project, **options):
+        modes.check_run_host(workspace, project=project)
+        return resume_run(workspace, project, **options)
+    return checked
+
+
+@_check_resume_host
 @after_run
-def resume_project(workspace,project,*,executable="codex",worker_provider="codex",model=None,tier=None,reasoning=None,in_process=False,feedback_mode=None):
+def resume_project(workspace,project,*,executable=None,worker_provider="codex",model=None,tier=None,reasoning=None,in_process=False,feedback_mode=None):
+    prepare_run_host(workspace,project,announce=not in_process)
     from .construction import budget_for
     state=json.loads((Path(project)/"workflow.json").read_text(encoding="utf-8"))
     if budget_for(project) is not None and not in_process and state.get("request",{}).get("construction"):
@@ -354,10 +423,16 @@ def resume_project(workspace,project,*,executable="codex",worker_provider="codex
     has_author=bool(state.get("first_pass_handoff")) or any(event.get("kind")=="author" and event.get("result",{}).get("status")=="ready" for event in state.get("events",[]))
     submitted=state["request"].get("delivery_mode")=="submit"
     effective_feedback_mode=feedback_mode or state.get("request",{}).get("feedback_mode","full")
+    if state.get("request",{}).get("experiment_arm"):
+        if has_author:
+            latest=next(event["result"] for event in reversed(state.get("events") or [])
+                        if event.get("kind")=="author" and event.get("result"))
+            return {**latest, "experiment_arm": state["request"]["experiment_arm"], "complete_instance_pass": False}
+        return initialize_project(workspace,project,executable=executable,worker_provider=worker_provider,model=model,tier=tier,reasoning=reasoning)
     if not (project/"criteria.json").is_file() or (not submitted and not has_author):
         return initialize_project(workspace,project,executable=executable,worker_provider=worker_provider,model=model,tier=tier,reasoning=reasoning,feedback_mode=effective_feedback_mode)
-    worker_provider=normalize_worker_provider(state["request"].get("worker_provider",worker_provider))
-    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider)
+    worker_provider=saved_worker_provider(state,"worker_provider",worker_provider,workspace)
+    effective_model=model or state["request"].get("model") or default_worker_model(worker_provider,workspace=workspace)
     return SlimWorkflow(workspace,project,executable=executable,model=effective_model,worker_provider=worker_provider,tier=tier,
                         reasoning=effective_reasoning,feedback_mode=effective_feedback_mode).run(one_revision=submitted)
 
@@ -365,8 +440,8 @@ def resume_project(workspace,project,*,executable="codex",worker_provider="codex
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Submit a mechanical scene or build a machine from a natural-language task")
     parser.add_argument("--workspace",type=Path,default=Path.cwd())
-    parser.add_argument("--codex",default="codex")
-    parser.add_argument("--worker-provider",choices=list(WORKER_PROVIDERS),default="codex",
+    parser.add_argument("--codex")
+    parser.add_argument("--worker-provider",type=provider_argument,metavar="{"+",".join(WORKER_PROVIDERS)+",<agent adapter>}",default="codex",
                         help="LLM worker backend: codex (Codex CLI), cursor (Cursor CLI), claude_code (Claude Code CLI), or anthropic")
     parser.add_argument("--context-window", type=int, default=None, help="Explicit author context capacity, saved for resume")
     parser.add_argument("--model",default=None,help="Override the default model for the worker provider")
@@ -386,8 +461,16 @@ def main(argv=None):
         if verb=="submit": command.add_argument("scene",type=Path)
         command.add_argument("--project",required=True)
         command.add_argument("--title")
-        command.add_argument("--mode",choices=("free",),help="Construction mode; free creation is the only mode and the default for create/submit")
-        command.add_argument("--reviewer-provider",choices=list(WORKER_PROVIDERS))
+        command.add_argument("--mode",choices=("benchmark","free","custom"),help="Explicitly select the construction mode before starting")
+        command.add_argument("--template",dest="template_family",help="Existing mechanical family, e.g. BM25")
+        command.add_argument("--custom-config",type=Path,help="Experiment-local template/settings changes; custom mode only")
+        if verb=="create":
+            from .modes import BINDING_MODES
+            command.add_argument("--binding",choices=BINDING_MODES,default=None,
+                                 help="FunCADBench protocol binding: the constructor's own model and reasoning "
+                                      "effort fill the task template in a new session, and one binding has a "
+                                      "final 40-minute limit")
+        command.add_argument("--reviewer-provider",type=provider_argument,metavar="PROVIDER")
         command.add_argument("--reviewer-model")
         command.add_argument("--reviewer-context-window", type=int, default=None)
         command.add_argument("--reviewer-executable")
@@ -413,6 +496,8 @@ def main(argv=None):
         inputs=command.add_mutually_exclusive_group(required=False)
         inputs.add_argument("--task",type=Path)
         inputs.add_argument("--brief")
+    prompt_parser=sub.add_parser("prompt",help="Print a registered English Benchmark prompt without starting a run")
+    prompt_parser.add_argument("family",help="Registered mechanical family, e.g. BM25")
     resume=sub.add_parser("resume")
     resume.add_argument("project")
     budget_parser=sub.add_parser("budget",help="Inspect or explicitly pause/resume effective construction time")
@@ -440,8 +525,33 @@ def main(argv=None):
         if verb in {"simulate","probe"}:
             command.add_argument("--test",help="Run one complete declared test; never shorten a frozen test")
             command.add_argument("--chrono-python",default=None)
+    bench.add_parser(sub)
     args=parser.parse_args(argv)
+    try:
+        return _command(parser,args)
+    except host_mode.BenchmarkNeedsSandbox as exc:
+        parser.error(str(exc))
+
+
+def _command(parser,args):
+    if args.command != "bench" and host_mode.native_windows():
+        if (args.command == "prompt" or getattr(args,"template_family",None) or getattr(args,"binding",None)
+                or getattr(args,"experiment",None) is not None):
+            host_mode.refuse_benchmark(args.workspace)
+        paths=[getattr(args,key,None) for key in ("task","scene","experiment","source","output","request")]
+        project=getattr(args,"project",None)
+        if project:
+            paths.append(args.workspace/".runtime_runs/projects"/project)
+        modes.check_run_host(args.workspace,mode=getattr(args,"mode",None),paths=paths)
     harness_umask(args.workspace)
+    if args.command=="bench":
+        if args.author_visual_policy is not None or (args.bench_command!="_task" and args.context_window is not None):
+            parser.error("--context-window and --author-visual-policy do not apply to bench commands")
+        try: result,code=bench.command(args)
+        except (ValueError,FileNotFoundError) as exc: parser.error(str(exc))
+        except ImportError as exc: parser.error("An agent adapter's module cannot be imported: "+str(exc))
+        print(json.dumps(result,ensure_ascii=False))
+        return code
     if args.context_window is not None and args.command not in {"create", "submit"}:
         parser.error("Context window is selected at creation; resume preserves the saved setting")
     if args.author_visual_policy is not None and args.command not in {"create", "submit", "resume"}:
@@ -450,6 +560,12 @@ def main(argv=None):
         saved=json.loads((args.workspace/".runtime_runs/projects"/args.project/"workflow.json").read_text(encoding="utf-8"))
         if args.author_visual_policy != saved.get("request",{}).get("author_visual_policy","full"):
             parser.error("Resume cannot change the author visual policy; create a fresh comparison project")
+    if args.command=="prompt":
+        from .modes import BENCHMARK_DATA_MISSING, benchmark_data_available
+        if not benchmark_data_available(args.workspace):parser.error(BENCHMARK_DATA_MISSING)
+        from benchmark_templates.prompts import load_prompt
+        print(load_prompt(args.workspace,args.family)["text"],end="")
+        return 0
     if args.command in {"budget","completion","_construction-execute"}:
         project=args.workspace.resolve()/".runtime_runs"/"projects"/args.project
         from .construction import budget_for,summary
@@ -501,10 +617,11 @@ def main(argv=None):
         try: result=resume_project(args.workspace,project,executable=args.codex,worker_provider=args.worker_provider,model=args.model,tier=args.tier,reasoning=args.reasoning,feedback_mode=args.feedback_mode)
         except ActiveWorkflowError as exc: result={"status":"RUNNING","issues":[str(exc)]}
     else:
-        mode=args.mode or (None if args.experiment is not None else "free")
+        if args.mode is None and args.experiment is None:
+            parser.error("Select --mode benchmark, free or custom before starting a new project")
         task=args.brief if args.brief is not None else args.task.read_text(encoding="utf-8") if args.task else None
-        if task is None:
-            parser.error("Provide --task or --brief for a new project")
+        if task is None and args.mode not in {"benchmark","custom"}:
+            parser.error("Provide --task or --brief for free creation or a non-template run")
         from .construction_budget import BudgetConfig
         from .budget import get_tier
         selected_tier=args.tier or "high"
@@ -516,7 +633,7 @@ def main(argv=None):
             max_geometry_units=args.max_geometry_units or 2048,
             max_geometry_units_per_body=args.max_geometry_units_per_body or 128,
             audit_timeout_seconds=args.audit_timeout if args.audit_timeout is not None else 600)
-        result=start(args.workspace,args.project,task,title=args.title,scene_path=getattr(args,"scene",None),executable=args.codex,experiment_path=args.experiment,worker_provider=args.worker_provider,model=args.model,tier=selected_tier,task_adjustable=args.adjustable,reasoning=args.reasoning,reasoning_effort=args.reasoning_effort,budget_config=config,chrono_python=args.chrono_python,construction=args.construction,mode=mode,reviewer_provider=args.reviewer_provider,reviewer_model=args.reviewer_model,reviewer_executable=args.reviewer_executable,reviewer_reasoning=args.reviewer_reasoning,feedback_mode=args.feedback_mode,author_visual_policy=args.author_visual_policy,context_window=args.context_window,reviewer_context_window=args.reviewer_context_window)
+        result=start(args.workspace,args.project,task,title=args.title,scene_path=getattr(args,"scene",None),executable=args.codex,experiment_path=args.experiment,worker_provider=args.worker_provider,model=args.model,tier=selected_tier,task_adjustable=args.adjustable,reasoning=args.reasoning,reasoning_effort=args.reasoning_effort,budget_config=config,chrono_python=args.chrono_python,construction=args.construction,mode=args.mode,template_family=args.template_family,custom_config=args.custom_config,reviewer_provider=args.reviewer_provider,reviewer_model=args.reviewer_model,reviewer_executable=args.reviewer_executable,reviewer_reasoning=args.reviewer_reasoning,feedback_mode=args.feedback_mode,author_visual_policy=args.author_visual_policy,context_window=args.context_window,reviewer_context_window=args.reviewer_context_window,binding=getattr(args,"binding",None))
     print(json.dumps({"status":result.get("status"),"issues":result.get("issues",[]),"attempt":result.get("attempt"),
                       "budget_timing":result.get("budget_timing"),"pending_tests":result.get("pending_tests")},ensure_ascii=False))
     return 0 if result.get("status") in {"PASS","READY","ready","RUNNING","ACTIVE_BUDGET_EXHAUSTED","BUDGET_EXHAUSTED"} else 2

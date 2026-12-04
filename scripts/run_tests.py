@@ -40,7 +40,11 @@ def main():
     # Some known failures depend on the environment; one that passes here is reported, not failed.
     for test in result.unexpectedSuccesses:
         print("Known failure passes here; remove it from known_failures.txt if it passes everywhere:", test.id())
-    return 1 if result.failures or result.errors else 0
+    unexpected = len(result.failures) + len(result.errors)
+    # unittest's own last line reads FAILED also when a listed test passed; this one says what counts.
+    print("RESULT: " + (f"{unexpected} unexpected failure(s)" if unexpected else
+                        "ok, no unexpected failure (listed tests that passed are named above)"))
+    return 1 if unexpected else 0
 
 
 if __name__ == "__main__":

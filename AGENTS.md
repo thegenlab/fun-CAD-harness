@@ -1,41 +1,33 @@
-# Agent instructions
+# Working on FunCAD-Harness
 
-Coding agents working in this repository — contributors' assistants and the
-author/reviewer agents of a harness run — follow these rules.
+This public tree is exported from the development repository. Outside pull
+requests are welcome. Maintainers port accepted changes there and re-export.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [.export.json](.export.json).
 
-## Running experiments for a user
+## Layout
 
-If a user asks you to run an experiment from the repository root, follow
-"Running an experiment from a coding agent" in [README.md](README.md). Author
-and reviewer agents started by the harness work inside `.runtime_runs/` and
-never start, stop or resume runs.
-
-## CAD and runtime
-
-- Read [CAD_TOOLCHAIN.md](CAD_TOOLCHAIN.md) before CAD creation, modification,
-  inspection or rendering. It names the interpreters and available renderers.
-- Runtime outputs belong under `.runtime_runs/`. Render motion and failures from
-  the original STEP solids, never from collider proxies.
-- A named multi-child STEP compound is an assembly. Keep valid geometry if a
-  helper reports `kind=part`; report the helper mismatch instead.
-
-## Harness results
-
-- The harness owns physical results and certificates. Never edit a PASS label,
-  a result file or the harness to force success, and never relax a task without
-  recording it through the documented adjustment files.
-- Preserve completed models, tests and evidence; keep a passing design as it is.
-- When a mechanical case needs a new revision and simulation cost is high,
-  consider the harness's source-bound flexible joints and equivalent contact
-  models (`simulation_ready_cad_workflow/validation_pipeline/slim_harness/EQUIVALENT_ELASTICITY.md`),
-  keeping printable source geometry and the functional targets.
+Under `simulation_ready_cad_workflow/validation_pipeline/`, `slim_harness/`
+owns setup, the CLI and the agent loop, `benchmark_sandbox/` implements the
+Linux sandbox, `dashboard/` serves the GUI, and `tests/` holds the Python and
+Node suites. `benchmark_templates/` provides the template API. Free-creation
+examples are in `examples/tasks/`. Run data belongs in `.runtime_runs/`.
 
 ## Development
 
-Run the affected tests from the repository root with the CAD environment's Python:
+Run the affected tests from the checkout root with the CAD interpreter.
+For example, on Linux or in WSL2:
 
 ```bash
-python -m unittest simulation_ready_cad_workflow.validation_pipeline.tests.<module>
+~/.funcad/envs/cad/bin/python -X utf8 -m unittest simulation_ready_cad_workflow.validation_pipeline.tests.test_dashboard_i18n
+~/.funcad/envs/cad/bin/python -X utf8 scripts/run_tests.py
+node --test simulation_ready_cad_workflow/validation_pipeline/tests/test_dashboard_i18n.cjs
 ```
 
-Keep changes small and in the style of the surrounding code.
+Keep changes focused. Write code, comments and docs in English. For dashboard
+labels, preserve the Chinese source strings and add their English translations
+to `dashboard/static/i18n/en.js`. Keep the two READMEs in sync.
+
+Agents and generated programs run inside the installed sandbox on Linux and
+WSL2. Native Windows supports unsandboxed free creation and the GUI only.
+Read [CAD_TOOLCHAIN.md](CAD_TOOLCHAIN.md) before working on CAD. Preserve
+revisions and evidence. The harness computes physical results and certificates.

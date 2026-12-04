@@ -22,12 +22,12 @@ class TestCriteriaAdjustmentEdges(unittest.TestCase):
 
     def test_unicode_criterion_id(self):
         adj = CriteriaAdjustment(
-            criterion_id="标准_α",
+            criterion_id="Standard_α",
             before={"v": 1}, after={"v": 2},
             reason="International criterion",
             frozen=False,
         )
-        self.assertEqual(adj.criterion_id, "标准_α")
+        self.assertEqual(adj.criterion_id, "Standard_α")
 
     def test_long_reason(self):
         reason = "x" * 10000
@@ -167,9 +167,9 @@ class TestAdjustmentLogEdges(unittest.TestCase):
 
     def test_unicode_in_log(self):
         adj = CriteriaAdjustment(
-            criterion_id="日本語",
-            before={"v": "旧"}, after={"v": "新"},
-            reason="国際化テスト",
+            criterion_id="Japanese-text",
+            before={"v": "old"}, after={"v": "A new"},
+            reason="internationalization テスト",
             frozen=False,
         )
         log = AdjustmentLog()
@@ -178,7 +178,7 @@ class TestAdjustmentLogEdges(unittest.TestCase):
             p = Path(td) / "unicode.json"
             log.save(p)
             loaded = AdjustmentLog.load(p)
-            self.assertEqual(loaded.entries[0].criterion_id, "日本語")
+            self.assertEqual(loaded.entries[0].criterion_id, "Japanese-text")
 
     def test_load_nonexistent_raises(self):
         with self.assertRaises(Exception):

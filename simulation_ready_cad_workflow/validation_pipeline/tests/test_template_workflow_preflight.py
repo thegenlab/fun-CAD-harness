@@ -92,7 +92,7 @@ class TemplateWorkflowPrecheckTests(unittest.TestCase):
         self.source_before = (design/'scene.json').read_bytes()
         self.plan = {'trials':[{'id':name,'duration_s':1.0,'checks':[{'id':'check'}]} for name in ('first','second')]}
         self.flow = SimpleNamespace(project=project, workspace=root, state={'revision':1}, chrono_python='fixture-python',
-                                    tier=None, construction=None, building=False, physics_timeout_seconds=300)
+                                    tier=None, construction=None, physics_timeout_seconds=300)
         self.flow.criteria_sha256 = workflow.file_digest(project/'criteria.json',drop_cache=True)
         self.flow.budget = Mock()
         self.flow.budget.limit.side_effect = lambda x:x
@@ -106,7 +106,6 @@ class TemplateWorkflowPrecheckTests(unittest.TestCase):
         self.prepare_exit = None
         self.operations = []
         self.runtime_status = 'binding_or_execution_error'
-        self.limits = []
         self.runtime_error = 'fixture technical error'
         self.constructor_issue = None
         self.constructor_exception = 'ConstructorParameterError: parameter is below the fixed template minimum'
@@ -141,9 +140,6 @@ class TemplateWorkflowPrecheckTests(unittest.TestCase):
         operation = argv[-2]
         request = workflow.read(argv[-1])
         self.operations.append((operation,request.get('trial')))
-        if self.flow.construction is not None:
-            sessions = workflow.read(self.flow.project/'construction_budget.json')['sessions'].values()
-            self.limits.append((operation,kwargs['timeout_seconds'],sorted(session['kind'] for session in sessions)))
         output = Path(request['output'])
         if operation == 'prepare' and self.prepare_exit is not None: return self.prepare_exit
         if operation == 'plan':
@@ -176,18 +172,6 @@ class TemplateWorkflowPrecheckTests(unittest.TestCase):
         self.assertEqual(result['status'],'EVIDENCE_REQUIRED')
         self.assertTrue(result['template_binding_error'])
         self.assertEqual((self.design/'scene.json').read_bytes(),self.source_before)
-
-    def test_construction_trials_run_uncharged_with_the_extended_limit(self):
-        from ..slim_harness.construction_budget import BudgetConfig, initialize_budget
-        self.flow.construction = initialize_budget(self.flow.project, BudgetConfig(hours=1, simulation_timeout_seconds=600))
-        self.flow.building = True
-        workflow.run_revision(self.flow)
-        trials = [(timeout,kinds) for operation,timeout,kinds in self.limits if operation == 'run']
-        self.assertEqual([(1800.,['simulation'])]*2,trials)
-        self.assertTrue(all('simulation' not in kinds for operation,_,kinds in self.limits if operation != 'run'))
-        rows = workflow.read(next(self.flow.project.glob('runs/r01/template_runs/a*/template-result.json')))['tests']
-        self.assertEqual([(600.,[600.,1200.,1800.],None)]*2,
-                         [(row['configured_timeout_seconds'],row['timeout_steps_seconds'],row['extended_to_seconds']) for row in rows])
 
     def test_exhausted_binding_precheck_does_not_run_physics_or_request_mechanical_revision(self):
         self.precheck_failures = 2

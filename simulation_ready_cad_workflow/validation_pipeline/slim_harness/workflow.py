@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -15,9 +16,10 @@ from typing import Any
 import numpy as np
 
 from ..cold_start.runtime_status import RuntimeHeartbeat
-from ..cold_start.worker_factory import WORKER_PROVIDERS, create_worker, default_worker_model, normalize_worker_provider
+from ..cold_start.worker_factory import WORKER_PROVIDERS, create_worker, default_worker_model, saved_worker_provider
 from ..mechanism.io import write_json_atomic
 from ..runtime.bounded_subprocess import run_bounded_subprocess, BoundedSubprocessError
+from . import host_mode, modes
 from .audit import audit_motion, audit_saved_motion, AUDIT_IMPLEMENTATION_SHA256
 from .contracts import DeliveryError, load_scene, compile_scene
 from .geometry import prepare_geometry, GEOMETRY_IMPLEMENTATION_SHA256
@@ -69,6 +71,26 @@ def assert_inactive(project: Path):
 
 def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def prepare_run_host(workspace, project, *, announce=False):
+    """Check existing runs too, including projects created on a different host."""
+    modes.check_run_host(workspace, project=project)
+    marking = host_mode.run_marking(workspace)
+    if marking is None:
+        return
+    path = Path(project) / "workflow.json"
+    state = read(path)
+    request = state.get("request", {})
+    from ..benchmark_sandbox.visual_policy import WORKER_NO_VISUALS
+    if request.get("author_visual_policy") == WORKER_NO_VISUALS:
+        raise ValueError("worker_no_visuals_v1 requires the formal sandbox; this installation runs locally")
+    assert_inactive(project)
+    if state.get("isolation") != marking:
+        state["isolation"] = marking
+        write_json_atomic(path, state)
+    if announce:
+        print(host_mode.UNSANDBOXED_NOTE, file=sys.stderr, flush=True)
 
 
 def digest(path):
@@ -133,13 +155,13 @@ def reuse_initial_geometry_audit(geometry, cached_attempt):
             "elapsed_seconds": time.monotonic()-started}
 
 class SlimWorkflow:
-    def __init__(self,workspace,project,*,executable="codex",model=None,reasoning="medium",chrono_python=CHRONO_PYTHON,physics_timeout_seconds=600,physics_max_step_seconds=.001,physics_solver_iterations=160,tier=None,budget_tracker=None,worker_provider="codex",feedback_mode="full"):
+    def __init__(self,workspace,project,*,executable=None,model=None,reasoning="medium",chrono_python=CHRONO_PYTHON,physics_timeout_seconds=600,physics_max_step_seconds=.001,physics_solver_iterations=160,tier=None,budget_tracker=None,worker_provider="codex",feedback_mode="full"):
         self._initialize(workspace,project,executable=executable,model=model,reasoning=reasoning,
             chrono_python=chrono_python,physics_timeout_seconds=physics_timeout_seconds,
             physics_max_step_seconds=physics_max_step_seconds,physics_solver_iterations=physics_solver_iterations,
             tier=tier,budget_tracker=budget_tracker,worker_provider=worker_provider,feedback_mode=feedback_mode)
 
-    def _initialize(self,workspace,project,*,executable="codex",model=None,reasoning="medium",chrono_python=CHRONO_PYTHON,physics_timeout_seconds=600,physics_max_step_seconds=.001,physics_solver_iterations=160,tier=None,budget_tracker=None,worker_provider="codex",feedback_mode="full",checkpoint_only=False):
+    def _initialize(self,workspace,project,*,executable=None,model=None,reasoning="medium",chrono_python=CHRONO_PYTHON,physics_timeout_seconds=600,physics_max_step_seconds=.001,physics_solver_iterations=160,tier=None,budget_tracker=None,worker_provider="codex",feedback_mode="full",checkpoint_only=False):
         self._checkpoint_only=checkpoint_only
         self.feedback_mode=feedback_mode or "full"
         self.physics_timeout_seconds=float(physics_timeout_seconds)
@@ -151,6 +173,7 @@ class SlimWorkflow:
         self.project=Path(project).resolve()
         if not self.project.is_relative_to(self.workspace/".runtime_runs"/"projects"):
             raise ValueError("Slim project must be in the canonical projects directory")
+        prepare_run_host(self.workspace,self.project)
         assert_inactive(self.project)
         from .budget import ProjectBudget, enforce_simulation_timeout
         self.budget=ProjectBudget(self.project,tier,budget_tracker)
@@ -163,8 +186,8 @@ class SlimWorkflow:
         if not checkpoint_only:
             self.state=recover_author_session(self.project,self.state)
         settings=self.state.get("request",{})
-        worker_provider=normalize_worker_provider(settings.get("worker_provider",worker_provider))
-        model=settings.get("model") or model or default_worker_model(worker_provider)
+        worker_provider=saved_worker_provider(self.state,"worker_provider",worker_provider,self.workspace)
+        model=settings.get("model") or model or default_worker_model(worker_provider,workspace=self.workspace)
         reasoning=settings.get("reasoning_effort",reasoning)
         chrono_python=settings.get("chrono_python") or chrono_python
         self.construction=budget_for(self.project)
@@ -191,12 +214,12 @@ class SlimWorkflow:
         from .modes import settings as mode_settings
         self.template_mode=mode_settings(self.project)
         reviewer_reasoning=settings.get("reviewer_reasoning_effort","medium" if self.building or self.template_mode else reasoning)
-        self.author=None if checkpoint_only else create_worker(provider=worker_provider,model=model,reasoning_effort=reasoning,executable=executable,
+        self.author=None if checkpoint_only else create_worker(workspace=self.workspace,provider=worker_provider,model=model,reasoning_effort=reasoning,executable=executable,
                                   session_id=self.state.get("author_session_id"),disabled_features=("multi_agent","multi_agent_v2"))
-        reviewer_provider=normalize_worker_provider(settings.get("reviewer_provider") or worker_provider)
-        reviewer_model=settings.get("reviewer_model") or (model if reviewer_provider==worker_provider else default_worker_model(reviewer_provider))
-        reviewer_executable=settings.get("reviewer_executable") or (executable if reviewer_provider==worker_provider else "codex")
-        self.reviewer=create_worker(provider=reviewer_provider,model=reviewer_model,reasoning_effort=reviewer_reasoning,executable=reviewer_executable)
+        reviewer_provider=saved_worker_provider(self.state,"reviewer_provider",worker_provider,self.workspace)
+        reviewer_model=settings.get("reviewer_model") or (model if reviewer_provider==worker_provider else default_worker_model(reviewer_provider,workspace=self.workspace))
+        reviewer_executable=settings.get("reviewer_executable") or (executable if reviewer_provider==worker_provider else None)
+        self.reviewer=create_worker(workspace=self.workspace,provider=reviewer_provider,model=reviewer_model,reasoning_effort=reviewer_reasoning,executable=reviewer_executable)
         from .sandbox_binding import bind_worker
         if self.author is not None:
             self.author=bind_worker(self.author,self.workspace,self.project,'author',settings.get('author_visual_policy','full'),context_window=settings.get('context_window'))
@@ -325,11 +348,14 @@ class SlimWorkflow:
         self.publish("geometry",stop_reason="",acceptance_policy=CODE_ACCEPTANCE_POLICY)
         experiment=load_experiment(self.project)
         scene=load_scene(scene_path,experiment=experiment)
+        from .modes import template_owned_tests
+        template_owned=template_owned_tests(self.project)
         if self.building:
             from .construction_limits import scene_preflight,check_task_test_counts
             config=self.construction.snapshot()["config"]
-            check_task_test_counts(scene,config,
-                task_count=sum(c.get("kind")=="function" for c in self.criteria["criteria"]))
+            if not template_owned:
+                check_task_test_counts(scene,config,
+                    task_count=sum(c.get("kind")=="function" for c in self.criteria["criteria"]))
             scene_preflight(scene,config)
             plan=read(run/"design"/"construction_plan.json") if (run/"design"/"construction_plan.json").exists() else {}
             write_json_atomic(attempt/"construction-plan.json",{"budget":self.construction.snapshot(),
@@ -341,7 +367,7 @@ class SlimWorkflow:
         if not baseline.is_file():
             from .task_adaptation import task_definition
             write_json_atomic(baseline,task_definition((self.project/"task.md").read_text(encoding="utf-8"),scene))
-        if self.tier is not None:
+        if self.tier is not None and not template_owned:
             from .physical_parts import is_time_only_continuation
             if not is_time_only_continuation(self.project, self.tier):
                 from .budget import check_part_count, check_task_count
@@ -400,7 +426,8 @@ class SlimWorkflow:
             if inventory.get("status")==PART_INVENTORY_REQUIRED:
                 return {"status":"NEEDS_REVISION","issues":inventory.get("issues",[PART_INVENTORY_REQUIRED]),
                         "attempt":str(attempt),"budget_violation":"physical_part_inventory"}
-            inventory_violations=check_physical_part_inventory(inventory,inventory_tier,project=self.project)
+            # Template-owned modes still require an honest inventory but carry no part cap.
+            inventory_violations=check_physical_part_inventory(inventory,None if template_owned else inventory_tier,project=self.project)
             if inventory_violations:
                 return {"status":"NEEDS_REVISION","issues":inventory_violations,
                         "attempt":str(attempt),"budget_violation":"physical_part_inventory"}
@@ -629,11 +656,9 @@ class SlimWorkflow:
     def _execute_physical_test(self,prepared,geometry,test,folder,cached_attempt,native_implementation,measurement_bindings,max_attempts=1):
         trace_path=folder/"physical.trace.json"
         request=folder/"request.json"
-        # Construction runs are bounded by the project's ledger, not the tier table,
-        # and extend past their configured limit.
-        from .construction_limits import simulation_time_steps
-        effective_timeout=(simulation_time_steps(self.construction.snapshot()["config"]["simulation_timeout_seconds"])[-1]
-                           if self.building else self.budget.limit(self.physics_timeout_seconds))
+        # Construction runs are bounded by the project's ledger, not the tier table.
+        effective_timeout=(self.construction.snapshot()["config"]["simulation_timeout_seconds"] if self.building
+                           else self.budget.limit(self.physics_timeout_seconds))
         execution_limits={"timeout_seconds":effective_timeout,"max_rss_bytes":"auto"}
         numerical_settings={"max_step_s":self.physics_max_step_seconds,"solver_iterations":self.physics_solver_iterations}
         write_json_atomic(request,{"scene":prepared,"test":test,"output":str(trace_path),
@@ -664,7 +689,7 @@ class SlimWorkflow:
             snap=self.construction.check_available()
             command=[self.chrono_python,"-X","utf8","-m","simulation_ready_cad_workflow.validation_pipeline.slim_harness.runtime",str(request)]
             execution=run_simulation_bounded(command,scene=prepared,geometry=geometry,test=test,
-                policy=snap["config"],remaining_seconds=snap["work_remaining_seconds"],cwd=self.workspace,
+                policy=snap["config"],remaining_seconds=snap["work_remaining_seconds"],workspace=self.workspace,
                 report_path=folder/"construction-simulation.json",history_dir=self.project/"construction-simulations")
             (folder/"stdout.log").write_bytes(execution.stdout)
             (folder/"stderr.log").write_bytes(execution.stderr)
@@ -773,7 +798,7 @@ class SlimWorkflow:
         """Let the author choose the tradeoff after bounded task-change advice."""
         from .feedback_ablation import transform_feedback
         feedback=transform_feedback(feedback,self.feedback_mode)
-        from .task_adaptation import (decision_context,decision_prompt,feedback_text,record_decision,
+        from .task_adaptation import (decision_context,decision_prompt,record_decision,
                                       revision_response_schema,review_and_apply_adjustment)
         attempt=0
         while True:
@@ -802,8 +827,7 @@ class SlimWorkflow:
                 from .modes import author_instructions as mode_instructions
                 prompt=(f"Continue the mechanical design in {design}; retain prior revisions. "+decision_prompt(context,context_path)
                         +mode_instructions(self.project)+"For adjust_task, write template_adjustment.json with parameters and reason; "
-                        "the Harness reviewer fills binding.py. Do not edit task.md, criteria or reviewer outputs.\n"
-                        +f"CURRENT FEEDBACK: {feedback_text(feedback,context_path)}")
+                        "the Harness reviewer fills binding.py. Do not edit task.md, criteria or reviewer outputs.\n")
             response=self.turn("author",lambda directory:self.author.run_turn(
                 design,prompt,directory,author_turn_timeout(self.project),response_schema=revision_response_schema()))
             self.state["author_session_id"]=self.author.session_id
@@ -952,6 +976,8 @@ class SlimWorkflow:
                 result.update(schema_version="slim_harness_result_v1",revision=int(self.state["revision"]),updated_at=datetime.now(timezone.utc).isoformat())
                 run=self.project/"runs"/f"r{int(self.state['revision']):02d}"
                 write_json_atomic(run/"result.json",result)
+                # Single-revision scoring (fault_evaluation) needs the outcome before construction rewrites it.
+                self.raw_revision_result=copy.deepcopy(result)
                 if self.building:
                     from .construction import revision_choices
                     result=revision_choices(self.project,result)
@@ -1026,7 +1052,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser()
     parser.add_argument("project",type=Path)
     parser.add_argument("--workspace",type=Path,default=Path.cwd())
-    parser.add_argument("--codex",default="codex")
+    parser.add_argument("--codex")
     parser.add_argument("--one-revision",action="store_true")
     parser.add_argument("--tier",choices=["light","medium","high"],default=None,
                         help="Budget tier: light (1h/1min/2tasks/10parts), medium (2h/3min/2tasks/15parts), high (3h/5min/5tasks/20parts)")
@@ -1042,6 +1068,10 @@ def main(argv=None):
     parser.add_argument("--feedback-mode",choices=["full","binary"],default="full",
                         help="Feedback fidelity for ablation: full (default) or binary (test-level pass/fail only)")
     args=parser.parse_args(argv)
+    try:
+        prepare_run_host(args.workspace,args.project,announce=True)
+    except host_mode.BenchmarkNeedsSandbox as exc:
+        parser.error(str(exc))
     from .construction import budget_for, construction_requested
     if budget_for(args.project) is not None and construction_requested(args.project):
         from .construction_supervisor import supervise_project
@@ -1049,7 +1079,7 @@ def main(argv=None):
                                  feedback_mode=args.feedback_mode)
     else:
         result=SlimWorkflow(args.workspace,args.project,executable=args.codex,
-                            model=args.model or default_worker_model(args.worker_provider),
+                            model=args.model,
                             physics_timeout_seconds=args.physics_timeout_seconds,
                             physics_max_step_seconds=args.physics_max_step_seconds,
                             physics_solver_iterations=args.physics_solver_iterations,

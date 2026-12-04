@@ -236,7 +236,28 @@ def _evaluate(expression: str, signals: dict[str, list[float]], relative_positio
             operands.append(float(array) if array.ndim == 0 else {
                 "min": float(array.min()), "max": float(array.max()), "count": array.size,
             })
-    return {"expression": expression, "passed": bool(value), "observed_operands": operands}
+    record = {"expression": expression, "passed": bool(value), "observed_operands": operands}
+    if not record["passed"] and _within_roundoff(tree.body, operands):
+        record.update(passed=True, roundoff_tolerance_applied=ROUNDOFF_RELATIVE)
+    return record
+
+
+# A non-strict scalar bound missed only by floating-point round-off (e.g. a dial turned exactly
+# one 2*pi/10 step measured 0.6283185307179577 against 0.6283185307179586) is met.
+ROUNDOFF_RELATIVE = 1e-9
+
+
+def _within_roundoff(body, operands) -> bool:
+    if (not isinstance(body, ast.Compare) or len(body.ops) != 1 or len(operands) != 2
+            or not all(isinstance(value, float) for value in operands)):
+        return False
+    left, right = operands
+    tolerance = ROUNDOFF_RELATIVE * max(1.0, abs(left), abs(right))
+    if isinstance(body.ops[0], ast.GtE):
+        return left >= right - tolerance
+    if isinstance(body.ops[0], ast.LtE):
+        return left <= right + tolerance
+    return False
 
 
 def evaluate(expression: str, signals: dict[str, list[float]], *, pose_samples=None) -> dict[str, Any]:

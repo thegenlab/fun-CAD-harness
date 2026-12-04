@@ -2,10 +2,8 @@
 
 The native simulation and this original-geometry audit have SEPARATE resource
 caps: native solving defaults to 180 wall seconds, and original-geometry audit
-to 600 seconds. The audit is clipped to remaining project work time; native
-solving is not — it starts only while work time remains, then runs to its own
-extension ceiling. 180 seconds is not a combined simulation-plus-audit
-deadline.
+to 600 seconds. Each is clipped to remaining project work time; 180 seconds is
+not a combined simulation-plus-audit deadline.
 The child runs unchanged audit_motion over the complete recorded trace. Timeout
 means missing evidence, never a sampled/relaxed audit or a mechanical verdict.
 Frozen evaluation continues to call audit_motion directly in workflow.py.

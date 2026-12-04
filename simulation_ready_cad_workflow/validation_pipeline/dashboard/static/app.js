@@ -961,7 +961,7 @@
       : "";
     return `<header class="topbar">
       <div class="brand"><span class="brand-mark">${shield}</span><div><h1>Loop 项目看板</h1><p>项目执行、资源审批与双角色会话</p></div></div>
-      <div class="run-controls">${picker}${replayButton}<button id="export-button" class="export-button" type="button"><span>⇩</span>导出快照</button><span class="mobile-run-name">当前实验：${esc(run.display_name || run.name)}</span></div>
+      <div class="run-controls">${picker}${isolationBadge(data.live_workflow?.unsandboxed)}${replayButton}<button id="export-button" class="export-button" type="button"><span>⇩</span>导出快照</button><span class="mobile-run-name">当前实验：${esc(run.display_name || run.name)}</span></div>
       <div class="run-summary">
         <div class="verdict" data-status="${esc(run.status)}" title="${esc(verdictTitle)}"><span class="verdict-mark">${mark(run.status)}</span><span>闭环判定${health.status_label ? ` · ${esc(health.status_label)}` : ""}</span><strong>${esc(verdictText)}</strong></div>
         ${projectUsagePanel(data.project_usage)}
@@ -2218,7 +2218,7 @@
     };
     const raw = String(workflow.phase || workflow.status || "").toLowerCase();
     const label = (!workflow.is_running && endings[workflow.outcome]) || words[raw] || (workflow.is_running ? "进行中" : words[String(workflow.status || "").toLowerCase()]) || statusLabel(state.data?.run?.status, true);
-    return label;
+    return workflow.experiment_arm ? `实验 ${workflow.experiment_arm} 组 · ${label}` : label;
   }
 
   function studioElapsed(now = Date.now()) {
@@ -2595,13 +2595,17 @@
     refreshLaunchStatus();
   }
 
+  function isolationBadge(unsandboxed) {
+    return unsandboxed ? '<span class="run-badge no-sandbox">无沙箱</span>' : "";
+  }
+
   function studioHeader() {
     const data = state.data;
     const project = projectForRun(state.runId);
     const projects = state.projects.map((item) => `<option value="${esc(item.id)}" title="${esc(item.id)}" translate="no" ${item.id === project?.id ? "selected" : ""}>${esc(studioProjectName(item))}</option>`).join("");
     const versions = (project?.runs || state.runs).map((item) => `<option value="${esc(item.id)}" ${item.id === state.runId ? "selected" : ""}>${esc(item.revision || item.name)} · ${esc(statusLabel(item.status, true))}</option>`).join("");
     const picker = boot.mode === "live" ? `<div class="studio-project-picker"><select id="project-select" aria-label="切换机械项目">${projects}</select><span>/</span><select id="run-select" aria-label="切换项目版本">${versions}</select></div>` : `<strong class="studio-snapshot-title" translate="no">${esc(data.run.display_name || data.run.name)}</strong>`;
-    return `<header class="studio-header"><a class="studio-brand" href="${esc(surfaceHref("/"))}" aria-label="机械工作台">${studioIcons.cube}<span>机械工作台</span></a>${picker}<button type="button" class="studio-follow ${state.selectionMode === "follow_current" ? "is-active" : ""}" data-studio-follow aria-pressed="${state.selectionMode === "follow_current"}">${state.selectionMode === "follow_current" ? "跟随当前" : "固定版本"}</button>${launchAvailable() ? `<span class="studio-launch-controls" data-launch-controls>${launchButtons()}</span>` : ""}<div class="studio-header-spacer"><small class="studio-current-activity" data-current-activity>暂无公开活动记录</small></div><button type="button" class="notice-enable" data-enable-notifications>${state.notificationsEnabled ? "通知已开启" : "开启通知"}</button><span class="notice-count" data-notice-count></span><div class="studio-live-stats" data-studio-stats>${studioStats()}</div><button type="button" class="studio-icon-button" data-studio-drawer="overview" aria-label="查看项目详情" title="项目详情">${studioIcons.info}</button>${boot.mode === "live" && !isImportedSnapshot() ? `<a class="studio-new-task" href="${esc(runsHref())}" title="所有实验的运行状态、已运行时间和排队情况">运行监控</a>` : ""}${launchAvailable() ? `<a class="studio-new-task" href="${esc(launchHref())}" title="定义并启动一个新的 Harness 运行">新任务</a>` : ""}<button id="export-button" type="button" class="studio-export" title="导出当前运行的离线快照">导出 ↗</button>${i18n.toggleMarkup()}</header>`;
+    return `<header class="studio-header"><a class="studio-brand" href="${esc(surfaceHref("/"))}" aria-label="机械工作台">${studioIcons.cube}<span>机械工作台</span></a>${picker}${isolationBadge(data.live_workflow?.unsandboxed)}<button type="button" class="studio-follow ${state.selectionMode === "follow_current" ? "is-active" : ""}" data-studio-follow aria-pressed="${state.selectionMode === "follow_current"}">${state.selectionMode === "follow_current" ? "跟随当前" : "固定版本"}</button>${launchAvailable() ? `<span class="studio-launch-controls" data-launch-controls>${launchButtons()}</span>` : ""}<div class="studio-header-spacer"><small class="studio-current-activity" data-current-activity>暂无公开活动记录</small></div><button type="button" class="notice-enable" data-enable-notifications>${state.notificationsEnabled ? "通知已开启" : "开启通知"}</button><span class="notice-count" data-notice-count></span><div class="studio-live-stats" data-studio-stats>${studioStats()}</div><button type="button" class="studio-icon-button" data-studio-drawer="overview" aria-label="查看项目详情" title="项目详情">${studioIcons.info}</button>${boot.mode === "live" && !isImportedSnapshot() ? `<a class="studio-new-task" href="${esc(runsHref())}" title="所有实验的运行状态、已运行时间和排队情况">运行监控</a>` : ""}${launchAvailable() ? `<a class="studio-new-task" href="${esc(launchHref())}" title="定义并启动一个新的 Harness 运行">新任务</a>` : ""}<button id="export-button" type="button" class="studio-export" title="导出当前运行的离线快照">导出 ↗</button>${i18n.toggleMarkup()}</header>`;
   }
 
   async function pollProjectSummary() {
@@ -2781,7 +2785,7 @@
 
   function projectListKey(filtered = filteredProjects()) {
     return JSON.stringify([
-      filtered.items.map(project => [project.id, studioProjectName(project),
+      filtered.items.map(project => [project.id, studioProjectName(project), project.unsandboxed,
         state.summaries[project.id]?.status || project.status]),
       filtered.counts,
       state.projectStatusFilter,
@@ -2806,7 +2810,7 @@
       const item=project.latest || project.runs?.[0], label=studioProjectName(project);
       const summary=state.summaries[project.id];
       const imageUrl=state.thumbnails[project.id]?.url || summary?.thumbnail_url || (item?.revision_preview_path ? revisionPreviewUrl(item) : "");
-      return `<button type="button" class="studio-project-thumb ${project.id===selected?.id ? "is-active" : ""}" data-studio-project="${esc(project.id)}" title="${esc(label)}"><span class="project-cover">${imageUrl ? `<img src="${esc(imageUrl)}" loading="lazy" alt="" data-studio-thumbnail>` : ""}<strong class="studio-project-initials" ${imageUrl ? "hidden" : ""}>${esc(label.slice(0,2))}</strong></span><span class="project-list-copy"><strong translate="no">${esc(label)}</strong><small>${esc(project.id)}</small><small>${esc(statusLabel(summary?.status || project.status,true))}</small></span><i class="studio-project-state" data-status="${esc(summary?.status || project.status)}"></i></button>`;
+      return `<button type="button" class="studio-project-thumb ${project.id===selected?.id ? "is-active" : ""}" data-studio-project="${esc(project.id)}" title="${esc(label)}"><span class="project-cover">${imageUrl ? `<img src="${esc(imageUrl)}" loading="lazy" alt="" data-studio-thumbnail>` : ""}<strong class="studio-project-initials" ${imageUrl ? "hidden" : ""}>${esc(label.slice(0,2))}</strong></span><span class="project-list-copy"><strong translate="no">${esc(label)}</strong><small>${esc(project.id)}</small><small>${esc(statusLabel(summary?.status || project.status,true))} ${isolationBadge(project.unsandboxed)}</small></span><i class="studio-project-state" data-status="${esc(summary?.status || project.status)}"></i></button>`;
     }).join("") || '<p class="project-empty">没有匹配的项目</p>';
   }
 
@@ -3176,13 +3180,19 @@
     if (!state.studioDrawer) return "";
     const titles = { activity: "轨迹", source: "源码", config: "配置", parts: "零件", overview: "项目详情", evidence: "验证与证据", usage: "项目投入", controls: "流程控制" };
     const data = state.data;
+    const experimentArm = data.live_workflow?.experiment_arm;
+    if (experimentArm && (state.studioDrawer === "evidence" || state.studioDrawer === "controls")) {
+      state.studioDrawer = "activity";
+    }
     let content = "";
     if (state.studioDrawer === "overview") {
       const quality = data.design_quality || {};
       const prompt = data.live_workflow?.brief || quality.original_prompt || quality.prompt || data.overview?.package?.description || "";
-      content = `<section class="studio-detail-summary"><span>当前版本</span><h2>${esc(data.run.revision || data.run.name)}</h2><p>${esc(data.run.status_raw || statusLabel(data.run.status))}</p>${prompt ? `<details open><summary>任务要求</summary><pre>${esc(prompt)}</pre></details>` : ""}<dl><div><dt>阶段</dt><dd>${esc(stage()?.title || studioStatus())}</dd></div><div><dt>验证</dt><dd>${esc(statusLabel(data.run.status, true))}</dd></div><div><dt>更新时间</dt><dd>${esc(fmtTime(data.run.updated_at))}</dd></div></dl></section>${staticVisualReviewPanel(data)}`;
+      content = `<section class="studio-detail-summary"><span>当前版本</span><h2>${esc(data.run.revision || data.run.name)}</h2><p>${esc(data.run.status_raw || statusLabel(data.run.status))}</p>${prompt ? `<details open><summary>任务要求</summary><pre>${esc(prompt)}</pre></details>` : ""}<dl><div><dt>阶段</dt><dd>${esc(stage()?.title || studioStatus())}</dd></div>${experimentArm ? `<div><dt>实验组</dt><dd>${esc(experimentArm)}</dd></div>` : `<div><dt>验证</dt><dd>${esc(statusLabel(data.run.status, true))}</dd></div>`}<div><dt>更新时间</dt><dd>${esc(fmtTime(data.run.updated_at))}</dd></div></dl></section>${experimentArm ? "" : staticVisualReviewPanel(data)}`;
     } else if (state.studioDrawer === "evidence") {
-      if (data.live_workflow?.workflow_kind === "slim_harness") {
+      if (experimentArm) {
+        content = `<section class="studio-detail-summary"><h2>自定义实验 ${esc(experimentArm)} 组</h2><p>本组只跑作者会话，不跑 Harness 审核、物理仿真或几何审计。</p></section>`;
+      } else if (data.live_workflow?.workflow_kind === "slim_harness") {
         const result = data.slim_result || {};
         const labels = { PASS: "本次任务已通过", NEEDS_REVISION: "检查问题已记录，需修正", HARNESS_ERROR: "本轮记录了运行错误", SIMULATION_TIMEOUT: "本轮存在超时，请查看逐项结果", ACTIVE_BUDGET_EXHAUSTED: "预算已用完，已有证据保留", INCOMPLETE_EVIDENCE: "证据尚不完整", EVIDENCE_REQUIRED: "需要补充证据", STALE_EVIDENCE: "产物已变化，等待重新验证" };
         const tests = result.tests || (result.issues || []).filter((item) => item?.test_id);
@@ -3205,14 +3215,14 @@
     } else if (state.studioDrawer === "controls") {
       content = `${pauseBanner(data)}${harnessDefectBanner(data)}<div data-worker-recovery-slot data-worker-recovery-key="${esc(workerRecoveryKey())}">${workerRecoveryZone()}</div>${loopApprovalZone(data)}`;
     }
-    return `<aside class="studio-drawer" aria-label="${esc(titles[state.studioDrawer])}"><div class="history-resizer" role="separator" aria-label="调整历史面板宽度" aria-orientation="vertical" tabindex="0" data-history-resize></div><header><h2>${esc(titles[state.studioDrawer])}</h2><button type="button" data-studio-close aria-label="关闭详情">×</button></header><nav class="studio-detail-tabs" aria-label="详情类别">${Object.entries(titles).filter(([id]) => id !== "controls" || !data.live_workflow).map(([id, title]) => `<button type="button" data-studio-drawer="${id}" aria-pressed="${state.studioDrawer === id}">${esc(title)}</button>`).join("")}</nav><div class="studio-drawer-body">${content}</div></aside>`;
+    return `<aside class="studio-drawer" aria-label="${esc(titles[state.studioDrawer])}"><div class="history-resizer" role="separator" aria-label="调整历史面板宽度" aria-orientation="vertical" tabindex="0" data-history-resize></div><header><h2>${esc(titles[state.studioDrawer])}</h2><button type="button" data-studio-close aria-label="关闭详情">×</button></header><nav class="studio-detail-tabs" aria-label="详情类别">${Object.entries(titles).filter(([id]) => (id !== "controls" || !data.live_workflow) && !(experimentArm && (id === "evidence" || id === "controls"))).map(([id, title]) => `<button type="button" data-studio-drawer="${id}" aria-pressed="${state.studioDrawer === id}">${esc(title)}</button>`).join("")}</nav><div class="studio-drawer-body">${content}</div></aside>`;
   }
 
   function studioMain() {
     const preview = studioPreview();
     const hasPhysics = Boolean((state.data?.evidence || []).some((item) => item.details?.visual_role === "physics-evidence-replay"));
     const motion = studioMotion();
-    return `<main id="mission-workspace" class="studio-main" tabindex="-1"><div class="studio-canvas-heading"><div><span data-studio-phase>${esc(studioStatus())}</span><h1>${esc(state.studioMode === "physics" ? "碰撞诊断回放" : state.studioMode === "motion" ? "原形运动回放" : preview.title)}</h1></div><span class="studio-preview-label">${state.studioMode === "physics" ? "诊断视图 · 碰撞表示" : state.studioMode === "motion" ? "原始外形 · 已记录的物理运动" : preview.artifact ? "已保存产物" : "制作预览 · 原始几何"}</span>${state.studioMode === "design" && motionPlayable(motion) ? watchMotionButton(motion) : ""}<div class="studio-live-tests" data-studio-tests ${studioLiveTests() ? "" : "hidden"}>${studioLiveTests()}</div></div>${studioViewport()}${historyStatus()}<div class="studio-canvas-bottom"><div class="studio-view-modes" role="group" aria-label="查看模式"><button type="button" data-studio-mode="design" aria-pressed="${state.studioMode === "design"}">${studioIcons.cube}原始模型</button>${motion ? `<button type="button" class="studio-mode-motion" data-studio-mode="motion" aria-pressed="${state.studioMode === "motion"}">▶ 运动回放</button>` : ""}${hasPhysics ? `<button type="button" data-studio-mode="physics" aria-pressed="${state.studioMode === "physics"}">诊断回放</button>` : ""}</div>${state.studioMode === "motion" ? `<select id="studio-motion-select" aria-label="选择原形运动工况">${studioMotionChoices().map((item) => `<option value="${esc(item.id)}" ${item.id === motion?.id ? "selected" : ""}>${esc([(state.data?.load_cases || []).find((load) => load.id === item.load_case_id)?.label || item.label || item.load_case_id, item.revision].filter(Boolean).join(" · "))}${motionPlayable(item) ? "" : "（1 帧）"}</option>`).join("")}</select>` : state.studioMode === "physics" ? `<select id="studio-load-select" aria-label="选择回放工况">${scopedLoads().map((item) => `<option value="${esc(item.id)}" ${item.id === state.loadId ? "selected" : ""}>${esc(item.label || item.id)}</option>`).join("")}</select>` : `<span class="studio-navigation-hint">拖动旋转 · 滚轮缩放 · 右键平移</span>`}<button class="studio-details-button" type="button" data-studio-drawer="activity">Agent 轨迹 ↗</button><button class="studio-details-button" type="button" data-studio-drawer="evidence">验证与证据 ↗</button></div></main>`;
+    return `<main id="mission-workspace" class="studio-main" tabindex="-1"><div class="studio-canvas-heading"><div><span data-studio-phase>${esc(studioStatus())}</span><h1>${esc(state.studioMode === "physics" ? "碰撞诊断回放" : state.studioMode === "motion" ? "原形运动回放" : preview.title)}</h1></div><span class="studio-preview-label">${state.studioMode === "physics" ? "诊断视图 · 碰撞表示" : state.studioMode === "motion" ? "原始外形 · 已记录的物理运动" : preview.artifact ? "已保存产物" : "制作预览 · 原始几何"}</span>${state.studioMode === "design" && motionPlayable(motion) ? watchMotionButton(motion) : ""}<div class="studio-live-tests" data-studio-tests ${studioLiveTests() ? "" : "hidden"}>${studioLiveTests()}</div></div>${studioViewport()}${historyStatus()}<div class="studio-canvas-bottom"><div class="studio-view-modes" role="group" aria-label="查看模式"><button type="button" data-studio-mode="design" aria-pressed="${state.studioMode === "design"}">${studioIcons.cube}原始模型</button>${motion ? `<button type="button" class="studio-mode-motion" data-studio-mode="motion" aria-pressed="${state.studioMode === "motion"}">▶ 运动回放</button>` : ""}${hasPhysics ? `<button type="button" data-studio-mode="physics" aria-pressed="${state.studioMode === "physics"}">诊断回放</button>` : ""}</div>${state.studioMode === "motion" ? `<select id="studio-motion-select" aria-label="选择原形运动工况">${studioMotionChoices().map((item) => `<option value="${esc(item.id)}" ${item.id === motion?.id ? "selected" : ""}>${esc([(state.data?.load_cases || []).find((load) => load.id === item.load_case_id)?.label || item.label || item.load_case_id, item.revision].filter(Boolean).join(" · "))}${motionPlayable(item) ? "" : "（1 帧）"}</option>`).join("")}</select>` : state.studioMode === "physics" ? `<select id="studio-load-select" aria-label="选择回放工况">${scopedLoads().map((item) => `<option value="${esc(item.id)}" ${item.id === state.loadId ? "selected" : ""}>${esc(item.label || item.id)}</option>`).join("")}</select>` : `<span class="studio-navigation-hint">拖动旋转 · 滚轮缩放 · 右键平移</span>`}<button class="studio-details-button" type="button" data-studio-drawer="activity">Agent 轨迹 ↗</button>${state.data?.live_workflow?.experiment_arm ? "" : `<button class="studio-details-button" type="button" data-studio-drawer="evidence">验证与证据 ↗</button>`}</div></main>`;
   }
 
   function studioFooter() {

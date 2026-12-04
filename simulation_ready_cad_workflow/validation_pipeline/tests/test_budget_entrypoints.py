@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from ..mechanism.io import write_json_atomic
 from ..slim_harness import cli
-from ..slim_harness.budget import PROVIDER_RECOVERY_RETRIES, ProjectBudget, TierConfig, draft_simulation_budget, ActiveBudgetExhausted
+from ..slim_harness.budget import ProjectBudget, TierConfig, draft_simulation_budget, ActiveBudgetExhausted
 from ..slim_harness.workflow import SlimWorkflow, digest
 from ..runtime.bounded_subprocess import run_bounded_subprocess, BoundedSubprocessError
 
@@ -95,11 +95,11 @@ class BudgetEntrypointTests(unittest.TestCase):
 
     def test_recovery_is_finite_and_later_cli_can_retry(self):
         with patch(PREFIX+"budget.recovery_delay",return_value=.001):
-            failed=FakeWorker(fail_author=PROVIDER_RECOVERY_RETRIES+5)
+            failed=FakeWorker(fail_author=10)
             result=self.initialize(failed)
-        self.assertEqual(PROVIDER_RECOVERY_RETRIES+1,len(failed.calls))
+        self.assertEqual(4,len(failed.calls))
         self.assertEqual("provider_error",result["status"])
-        self.assertEqual(PROVIDER_RECOVERY_RETRIES,result["recovery_attempts"])
+        self.assertEqual(3,result["recovery_attempts"])
         self.assertTrue(result["recoverable"])
         with patch(PREFIX+"cli.create_worker",return_value=FakeWorker()):
             result=cli.resume_project(self.workspace,self.project)
@@ -149,15 +149,15 @@ class BudgetEntrypointTests(unittest.TestCase):
             if unrelated.poll() is None:unrelated.kill()
             unrelated.wait(timeout=2)
         self.addCleanup(cleanup)
-        def bounded(command,**kwargs):
+        def bounded(command, *, timeout_seconds, max_rss_bytes, **kwargs):
             code="import pathlib,time; pathlib.Path("+repr(str(prefix))+").write_text('prefix'); time.sleep(20)"
-            return run_bounded_subprocess([sys.executable,"-c",code],**kwargs)
+            return run_bounded_subprocess([sys.executable,"-c",code],timeout_seconds=timeout_seconds,max_rss_bytes=max_rss_bytes)
         with ExitStack() as stack:
             for name,value in {"prepare_geometry":geometry,"compile_scene":scene,"audit_motion":{"passed":True,"violations":[]},
                                "render_views":self.workspace/"fixture.png"}.items():
                 stack.enter_context(patch(PREFIX+"workflow."+name,return_value=value))
             stack.enter_context(patch.object(SlimWorkflow,"_preview"))
-            stack.enter_context(patch(PREFIX+"workflow.run_bounded_subprocess",side_effect=bounded))
+            stack.enter_context(patch(PREFIX+"execution.run_compute",side_effect=bounded))
             workflow=SlimWorkflow(self.workspace,self.project)
             result=workflow.run(one_revision=True)
         self.assertEqual("SIMULATION_TIMEOUT",result["status"],result)
