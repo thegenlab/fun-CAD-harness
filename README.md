@@ -8,9 +8,9 @@
   <a href="https://thegenlab.ai/funcad/"><img src="assets/readme/project.svg" height="30" alt="Project page"></a>
   <a href="https://arxiv.org/abs/2610.26861"><img src="assets/readme/paper.svg" height="30" alt="Paper"></a>
   <a href="https://thegenlab.ai/funcad/demo/"><img src="assets/readme/demo.svg" height="30" alt="Demo"></a>
-  <a href="https://github.com/thegenlab/funcadbench"><img src="assets/readme/benchmark.svg" height="30" alt="FunCADBench"></a>
+  <a href="https://github.com/thegenlab/fun-CAD-bench"><img src="assets/readme/benchmark.svg" height="30" alt="FunCADBench"></a>
   <a href="https://github.com/thegenlab/fun-CAD-harness"><img src="assets/readme/harness.svg" height="30" alt="FunCAD-Harness"></a>
-  <a href="https://github.com/thegenlab/funcadbench-leaderboard"><img src="assets/readme/leaderboard.svg" height="30" alt="Leaderboard"></a>
+  <a href="https://github.com/thegenlab/fun-CAD-bench-leaderboard"><img src="assets/readme/leaderboard.svg" height="30" alt="Leaderboard"></a>
 </p>
 
 [Chinese edition](README.zh-CN.md)
@@ -34,7 +34,7 @@ task ─▶ author agent ─▶ CAD source + STEP ─▶ harness prepares geomet
 Use it in two ways:
 
 - **Build a mechanism of your own** from a description of what it must do.
-- **Run a model through [FunCADBench](https://github.com/thegenlab/funcadbench)**, the benchmark of 46
+- **Run a model through [FunCADBench](https://github.com/thegenlab/fun-CAD-bench)**, the benchmark of 46
   mechanism-design tasks, under the fixed conditions of its harness track.
 
 On Linux and WSL2, everything an agent does runs in the sandbox that setup installs: it sees only the files of its own run and reaches no
@@ -112,11 +112,11 @@ are refused.
 
 On Linux or WSL2, the harness track of FunCADBench compares models: every model runs in this harness with three hours
 of active time and one attempt per task, and the tests are bound by the same model in a new session.
-The tasks are in the [FunCADBench repository](https://github.com/thegenlab/funcadbench). After the quick start
+The tasks are in the [FunCADBench repository](https://github.com/thegenlab/fun-CAD-bench). After the quick start
 above, which installed the `funcad` command, give the installation a checkout of the benchmark once:
 
 ```bash
-git clone https://github.com/thegenlab/funcadbench.git ../funcadbench
+git clone https://github.com/thegenlab/fun-CAD-bench.git ../funcadbench
 funcad bench setup -a codex --benchmark ../funcadbench
 
 funcad bench doctor                                   # now also evaluates a known design and runs a model-free agent through a task
@@ -139,7 +139,7 @@ funcad bench submit runs/my-model -o submission       # each task's design, bind
 1. Publish the `submission` directory in a public data repository of your own (a Hugging Face dataset,
    a GitHub repository or release, Zenodo), downloadable without logging in, and write its address into
    `artifacts` of `metadata.yaml`. The leaderboard keeps no copy; the entry links to your repository.
-2. Open a pull request to the [leaderboard repository](https://github.com/thegenlab/funcadbench-leaderboard) that
+2. Open a pull request to the [leaderboard repository](https://github.com/thegenlab/fun-CAD-bench-leaderboard) that
    adds `submissions/<yyyymm>_<model>_<agent>/` with `metadata.yaml` and `results.json`.
 
 `--organization` is who submits the entry, shown on the leaderboard. `results.json` carries each task's

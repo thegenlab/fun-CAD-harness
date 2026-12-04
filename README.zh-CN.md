@@ -8,9 +8,9 @@
   <a href="https://thegenlab.ai/funcad/"><img src="assets/readme/project.svg" height="30" alt="项目主页"></a>
   <a href="https://arxiv.org/abs/2610.26861"><img src="assets/readme/paper.svg" height="30" alt="论文"></a>
   <a href="https://thegenlab.ai/funcad/demo/"><img src="assets/readme/demo.svg" height="30" alt="演示"></a>
-  <a href="https://github.com/thegenlab/funcadbench"><img src="assets/readme/benchmark.svg" height="30" alt="FunCADBench"></a>
+  <a href="https://github.com/thegenlab/fun-CAD-bench"><img src="assets/readme/benchmark.svg" height="30" alt="FunCADBench"></a>
   <a href="https://github.com/thegenlab/fun-CAD-harness"><img src="assets/readme/harness.svg" height="30" alt="FunCAD-Harness"></a>
-  <a href="https://github.com/thegenlab/funcadbench-leaderboard"><img src="assets/readme/leaderboard.svg" height="30" alt="排行榜"></a>
+  <a href="https://github.com/thegenlab/fun-CAD-bench-leaderboard"><img src="assets/readme/leaderboard.svg" height="30" alt="排行榜"></a>
 </p>
 
 [English](README.md)
@@ -27,7 +27,7 @@ FunCAD-Harness 让编码智能体（Codex CLI、Claude Code、Kimi CLI 或你自
 ```
 
 - **自由设计**：描述一个机构需要实现的功能，让智能体从头设计。
-- **运行基准**：在 [FunCADBench](https://github.com/thegenlab/funcadbench) 的 Harness 赛道上，按统一条件测试模型完成 46 项机构设计任务的表现。
+- **运行基准**：在 [FunCADBench](https://github.com/thegenlab/fun-CAD-bench) 的 Harness 赛道上，按统一条件测试模型完成 46 项机构设计任务的表现。
 
 在 Linux 和 WSL2 上，智能体及其编写的程序都在安装程序配置的沙箱中运行。智能体只能看到本次运行的文件，网络只能访问它的模型服务。
 
@@ -82,10 +82,10 @@ funcad-dashboard --workspace-root . --enable-launch
 
 ## 运行 FunCADBench
 
-在 Linux 或 WSL2 上，FunCADBench 的 Harness 赛道为每个模型的每项任务提供三小时活跃时间、一次尝试。测试由同一个模型在新会话中绑定。按照快速开始安装 `funcad` 后，注册一份[基准仓库](https://github.com/thegenlab/funcadbench)的本地副本：
+在 Linux 或 WSL2 上，FunCADBench 的 Harness 赛道为每个模型的每项任务提供三小时活跃时间、一次尝试。测试由同一个模型在新会话中绑定。按照快速开始安装 `funcad` 后，注册一份[基准仓库](https://github.com/thegenlab/fun-CAD-bench)的本地副本：
 
 ```bash
-git clone https://github.com/thegenlab/funcadbench.git ../funcadbench
+git clone https://github.com/thegenlab/fun-CAD-bench.git ../funcadbench
 funcad bench setup -a codex --benchmark ../funcadbench
 
 funcad bench doctor           # 同时评测一个已知设计，并让无需模型的智能体完成一项任务
@@ -103,7 +103,7 @@ funcad bench submit runs/my-model -o submission            # 汇总设计、绑�
 ```
 
 1. 将 `submission` 目录发布到可匿名下载的公共数据仓库，例如 Hugging Face 数据集、GitHub 仓库或 Release、Zenodo。把地址写入 `metadata.yaml` 的 `artifacts` 字段。排行榜通过链接访问你的仓库。
-2. 向[排行榜仓库](https://github.com/thegenlab/funcadbench-leaderboard)提交拉取请求，在 `submissions/<yyyymm>_<model>_<agent>/` 下添加 `metadata.yaml` 和 `results.json`。
+2. 向[排行榜仓库](https://github.com/thegenlab/fun-CAD-bench-leaderboard)提交拉取请求，在 `submissions/<yyyymm>_<model>_<agent>/` 下添加 `metadata.yaml` 和 `results.json`。
 
 `--organization` 是排行榜展示的提交方名称。`results.json` 按任务分别保存设计者与审核者报告的输入、缓存输入、缓存写入、输出 token 用量。排行榜按论文方法，根据模型公开 API 价格计算设计者的费用，无需自行填写。
 
