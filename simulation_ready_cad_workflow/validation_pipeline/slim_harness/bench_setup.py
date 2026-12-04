@@ -151,12 +151,27 @@ def installation_platform(root, announce):
     return "WSL2" if "microsoft-standard" in release or "wsl2" in release else "WSL1"
 
 
-def run(command, **options):
-    done = subprocess.run([str(part) for part in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, **options)
+def run(command, *, show=False, timeout=None, **options):
+    """Run a command and return its output. With show, the command writes straight to this process's output
+    (nothing is returned): an environment takes minutes to build, and a silent one cannot be told from one that
+    hangs. Only the command itself is waited for, not a helper it leaves holding the output open."""
+    command = [str(part) for part in command]
+    try:
+        if show:
+            sys.stdout.flush()
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=timeout, **options)
+            output = ""
+        else:
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, **options)
+            output = done.stdout
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(" ".join(command) + f" did not finish in {timeout} seconds") from None
     if done.returncode:
-        raise RuntimeError(" ".join(map(str, command)) + " failed:\n" + done.stdout[-3000:])
-    return done.stdout
+        raise RuntimeError(" ".join(command) + f" failed (exit {done.returncode})"
+                           + (":\n" + output[-3000:] if output else "; its output is above"))
+    return output
 
 
 # Packages of the repository's environment files that a benchmark installation leaves out. pymeshlab: no
@@ -185,8 +200,9 @@ def environment_file(name, root):
 
 def conda_tool(root, announce):
     windows = host_mode.native_windows()
-    for name in (("micromamba.exe", "mamba.exe", "conda.exe", "conda.bat") if windows else
-                 ("micromamba", "mamba", "conda")):
+    # On Windows only micromamba: a conda found there (a CI runner's Miniconda, an Anaconda install) solves
+    # these environments with its classic solver for an hour or stops at its channel terms prompt.
+    for name in (("micromamba.exe",) if windows else ("micromamba", "mamba", "conda")):
         found = shutil.which(name)
         if found:
             return found
@@ -216,11 +232,11 @@ def create_environments(root, tool, announce, names=("cad", "chrono", "tools")):
         # A create that was interrupted, or whose pip step failed, leaves a prefix that looks usable and is not.
         shutil.rmtree(prefix, ignore_errors=True)
         if name == "tools":
-            run([tool, "create", "-y", "-p", prefix, "-c", "conda-forge", *TOOLS], env=env)
+            run([tool, "create", "-y", "-p", prefix, "-c", "conda-forge", *TOOLS], env=env, show=True)
         elif micromamba:
-            run([tool, "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env)
+            run([tool, "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env, show=True)
         else:
-            run([tool, "env", "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env)
+            run([tool, "env", "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env, show=True)
         (prefix / COMPLETE).write_text("created by bench setup\n", encoding="utf-8")
     return {name: root / "envs" / name for name in ("cad", "chrono", "tools")}
 
@@ -256,8 +272,15 @@ def interpreters(root, envs, in_kernel=False):
                          % prefix + (GVISOR_THREADS if in_kernel and name == "chrono" else "")
                          + 'exec "%s/bin/python" "$@"\n' % prefix)
     flags = ["-I", "-c"] if host_mode.native_windows() else ["-c"]
-    run([wrappers["cad"], *flags, "import build123d, OCP, trimesh, coacd, fcl"])
-    run([wrappers["chrono"], *flags, "import pychrono"])
+    # On Windows a library that cannot load opens a modal error box that nobody sees and the import waits
+    # for it; turn those boxes off so the import fails with the library named, and dump the stack of an
+    # import that still hangs.
+    guard = ("import ctypes, faulthandler; ctypes.windll.kernel32.SetErrorMode(0x8003); "
+             "faulthandler.dump_traceback_later(240, exit=True); ") if host_mode.native_windows() else ""
+    print("checking the cad interpreter", flush=True)
+    run([wrappers["cad"], *flags, guard + "import build123d, OCP, trimesh, coacd, fcl"], timeout=900)
+    print("checking the chrono interpreter", flush=True)
+    run([wrappers["chrono"], *flags, guard + "import pychrono"], timeout=900)
     return wrappers
 
 
@@ -945,6 +968,36 @@ def evaluation_only(root, previous, tool, benchmark, announce):
     return record
 
 
+def headless_pychrono(prefix, announce):
+    """Set aside the PyChrono modules that cannot load on this Windows machine; return their names.
+
+    `import pychrono` imports every module of the package, each in a try block. On a machine without a display
+    some graphics libraries (Irrlicht, VSG's ImGui) hang while they load, which no try block catches, so every
+    import of pychrono would hang. Each module is loaded alone with a time limit; one that hangs or fails is
+    renamed *.disabled and the package skips it. The simulations use the core module, which must load."""
+    package = prefix / "Lib/site-packages/pychrono"
+    if not package.is_dir():
+        return []
+    loader = ("import ctypes, os, sys; ctypes.windll.kernel32.SetErrorMode(0x8003); "
+              "os.add_dll_directory(os.path.join(sys.prefix, 'Library', 'bin')); ctypes.WinDLL(sys.argv[1])")
+    disabled = []
+    for library in sorted(package.glob("_*.pyd")):
+        try:
+            run([prefix / "python.exe", "-I", "-c", loader, library], timeout=60)
+            continue
+        except RuntimeError as error:
+            if library.name.startswith("_core."):
+                raise ValueError(f"PyChrono's core module does not load on this machine: {error}") from None
+        name = library.name.split(".")[0][1:]
+        for part in (library, package / f"{name}.py"):
+            if part.is_file():
+                part.replace(part.with_name(part.name + ".disabled"))
+        disabled.append(name)
+    if disabled:
+        announce("PyChrono modules that do not load here and are set aside: " + ", ".join(disabled))
+    return disabled
+
+
 def windows_setup(root, agent, announce):
     if not has(HARNESS):
         raise host_mode.BenchmarkNeedsSandbox(host_mode.BENCHMARK_REFUSAL)
@@ -959,6 +1012,7 @@ def windows_setup(root, agent, announce):
         cli, version = installed_cli(root, agent, client)
         agents[agent] = {"client": client, "cli_version": version, "cli": str(cli)}
     envs = create_environments(root, conda_tool(root, announce), announce, ("cad", "chrono"))
+    headless_pychrono(envs["chrono"], announce)
     python = interpreters(root, envs)
     record = {"schema_version": 1, "home": str(root), "code_root": str(CODE_ROOT),
               "sandbox": host_mode.SANDBOX_NONE, "platform": host_mode.PLATFORM_WINDOWS, "agents": agents,
@@ -1468,6 +1522,10 @@ def main(argv=None):
     add_setup_arguments(commands.add_parser("setup", help="Install or complete the installation"))
     add_doctor_arguments(commands.add_parser("doctor", help="Check the installation without calling a model"))
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        # Progress shows at once in a pipe or CI log; on Windows a pipe uses the ANSI code page, which cannot
+        # encode the box and check marks micromamba prints, so those are replaced rather than raising.
+        sys.stdout.reconfigure(line_buffering=True, errors="replace")
     try:
         value, code = (run_setup if args.command == "setup" else run_doctor)(args)
     except (ValueError, FileNotFoundError) as error:

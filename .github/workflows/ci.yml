@@ -45,12 +45,15 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install CAD and PyChrono
+        timeout-minutes: 40
         run: py -3.12 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup setup
       - name: Check the native installation
         run: py -3.12 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup doctor
