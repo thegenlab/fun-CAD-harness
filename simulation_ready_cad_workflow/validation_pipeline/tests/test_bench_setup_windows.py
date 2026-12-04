@@ -1,6 +1,7 @@
 """Native Windows installation and WSL preflight, without a download, real agent or model."""
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import sys
 import os
 from pathlib import Path
 import tempfile
@@ -117,6 +118,13 @@ class WindowsSetup(unittest.TestCase):
             download.assert_called_once()
             self.assertIn("/micromamba-releases/releases/latest/download/micromamba-win-64", download.call_args.args[0])
 
+    def test_windows_ignores_a_conda_on_path_and_uses_micromamba(self):
+        found = {"conda.exe": r"C:\Miniconda\condabin\conda.exe", "conda.bat": r"C:\Miniconda\condabin\conda.bat",
+                 "mamba.exe": r"C:\Miniconda\Scripts\mamba.exe"}
+        with patch.object(setup.shutil, "which", side_effect=found.get), \
+                patch.object(setup.urllib.request, "urlopen", return_value=io.BytesIO(b"MZfixture")):
+            self.assertEqual(setup.conda_tool(self.root, self.said.append), str(self.root / "bin/micromamba.exe"))
+
     def test_doctor_runs_both_smokes_and_checks_the_recorded_agents_without_evaluation(self):
         for agent in ("codex", "claude-code", "kimi"):
             self.install(agent=agent)
@@ -206,3 +214,12 @@ class WSLSetup(unittest.TestCase):
                 setup.doctor(announce=self.said.append)
             self.assertIn("Platform: WSL2", self.said)
             self.assertEqual(sum("Warning:" in line for line in self.said), 2)
+
+
+class ShownCommand(unittest.TestCase):
+    def test_shown_command_streams_its_lines_and_keeps_the_output(self):
+        script = "import sys; print('one'); print('two'); sys.exit(3)"
+        with patch("builtins.print") as shown, self.assertRaisesRegex(RuntimeError, "one\ntwo"):
+            setup.run([sys.executable, "-c", script], show=True)
+        self.assertEqual([call.args[0] for call in shown.call_args_list], ["  one", "  two"])
+        self.assertEqual(setup.run([sys.executable, "-c", "print('ok')"], show=True), "ok\n")

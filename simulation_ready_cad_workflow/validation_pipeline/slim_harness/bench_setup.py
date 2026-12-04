@@ -151,12 +151,25 @@ def installation_platform(root, announce):
     return "WSL2" if "microsoft-standard" in release or "wsl2" in release else "WSL1"
 
 
-def run(command, **options):
-    done = subprocess.run([str(part) for part in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, **options)
-    if done.returncode:
-        raise RuntimeError(" ".join(map(str, command)) + " failed:\n" + done.stdout[-3000:])
-    return done.stdout
+def run(command, *, show=False, **options):
+    """Run a command and return its output. With show, its lines are printed as they come: an environment
+    takes many minutes to build, and a silent one cannot be told from one that hangs."""
+    if not show:
+        done = subprocess.run([str(part) for part in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, **options)
+        output, code = done.stdout, done.returncode
+    else:
+        lines = []
+        with subprocess.Popen([str(part) for part in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                              **options) as process:
+            for line in process.stdout:
+                print("  " + line.rstrip("\n"), flush=True)
+                lines.append(line)
+        output, code = "".join(lines), process.returncode
+    if code:
+        raise RuntimeError(" ".join(map(str, command)) + " failed:\n" + output[-3000:])
+    return output
 
 
 # Packages of the repository's environment files that a benchmark installation leaves out. pymeshlab: no
@@ -185,8 +198,9 @@ def environment_file(name, root):
 
 def conda_tool(root, announce):
     windows = host_mode.native_windows()
-    for name in (("micromamba.exe", "mamba.exe", "conda.exe", "conda.bat") if windows else
-                 ("micromamba", "mamba", "conda")):
+    # On Windows only micromamba: a conda found there (a CI runner's Miniconda, an Anaconda install) solves
+    # these environments with its classic solver for an hour or stops at its channel terms prompt.
+    for name in (("micromamba.exe",) if windows else ("micromamba", "mamba", "conda")):
         found = shutil.which(name)
         if found:
             return found
@@ -216,11 +230,11 @@ def create_environments(root, tool, announce, names=("cad", "chrono", "tools")):
         # A create that was interrupted, or whose pip step failed, leaves a prefix that looks usable and is not.
         shutil.rmtree(prefix, ignore_errors=True)
         if name == "tools":
-            run([tool, "create", "-y", "-p", prefix, "-c", "conda-forge", *TOOLS], env=env)
+            run([tool, "create", "-y", "-p", prefix, "-c", "conda-forge", *TOOLS], env=env, show=True)
         elif micromamba:
-            run([tool, "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env)
+            run([tool, "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env, show=True)
         else:
-            run([tool, "env", "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env)
+            run([tool, "env", "create", "-y", "-p", prefix, "-f", environment_file(name, root)], env=env, show=True)
         (prefix / COMPLETE).write_text("created by bench setup\n", encoding="utf-8")
     return {name: root / "envs" / name for name in ("cad", "chrono", "tools")}
 
@@ -1468,6 +1482,8 @@ def main(argv=None):
     add_setup_arguments(commands.add_parser("setup", help="Install or complete the installation"))
     add_doctor_arguments(commands.add_parser("doctor", help="Check the installation without calling a model"))
     args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)   # progress shows at once when output goes to a pipe or a CI log
     try:
         value, code = (run_setup if args.command == "setup" else run_doctor)(args)
     except (ValueError, FileNotFoundError) as error:
