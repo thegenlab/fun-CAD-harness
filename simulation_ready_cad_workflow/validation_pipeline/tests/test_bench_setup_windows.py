@@ -217,9 +217,12 @@ class WSLSetup(unittest.TestCase):
 
 
 class ShownCommand(unittest.TestCase):
-    def test_shown_command_streams_its_lines_and_keeps_the_output(self):
-        script = "import sys; print('one'); print('two'); sys.exit(3)"
-        with patch("builtins.print") as shown, self.assertRaisesRegex(RuntimeError, "one\ntwo"):
-            setup.run([sys.executable, "-c", script], show=True)
-        self.assertEqual([call.args[0] for call in shown.call_args_list], ["  one", "  two"])
-        self.assertEqual(setup.run([sys.executable, "-c", "print('ok')"], show=True), "ok\n")
+    def test_shown_command_writes_through_and_reports_failure(self):
+        with self.assertRaisesRegex(RuntimeError, r"failed \(exit 3\); its output is above"):
+            setup.run([sys.executable, "-c", "import sys; sys.exit(3)"], show=True)
+        self.assertEqual(setup.run([sys.executable, "-c", "print('ok')"], show=True), "")
+        self.assertEqual(setup.run([sys.executable, "-c", "print('ok')"]), "ok\n")
+
+    def test_a_command_that_hangs_is_named(self):
+        with self.assertRaisesRegex(RuntimeError, "did not finish in 1 seconds"):
+            setup.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)

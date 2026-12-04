@@ -151,24 +151,26 @@ def installation_platform(root, announce):
     return "WSL2" if "microsoft-standard" in release or "wsl2" in release else "WSL1"
 
 
-def run(command, *, show=False, **options):
-    """Run a command and return its output. With show, its lines are printed as they come: an environment
-    takes many minutes to build, and a silent one cannot be told from one that hangs."""
-    if not show:
-        done = subprocess.run([str(part) for part in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, **options)
-        output, code = done.stdout, done.returncode
-    else:
-        lines = []
-        with subprocess.Popen([str(part) for part in command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-                              **options) as process:
-            for line in process.stdout:
-                print("  " + line.rstrip("\n"), flush=True)
-                lines.append(line)
-        output, code = "".join(lines), process.returncode
-    if code:
-        raise RuntimeError(" ".join(map(str, command)) + " failed:\n" + output[-3000:])
+def run(command, *, show=False, timeout=None, **options):
+    """Run a command and return its output. With show, the command writes straight to this process's output
+    (nothing is returned): an environment takes minutes to build, and a silent one cannot be told from one that
+    hangs. Only the command itself is waited for, not a helper it leaves holding the output open."""
+    command = [str(part) for part in command]
+    try:
+        if show:
+            sys.stdout.flush()
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=timeout, **options)
+            output = ""
+        else:
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, **options)
+            output = done.stdout
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(" ".join(command) + f" did not finish in {timeout} seconds") from None
+    if done.returncode:
+        raise RuntimeError(" ".join(command) + f" failed (exit {done.returncode})"
+                           + (":\n" + output[-3000:] if output else "; its output is above"))
     return output
 
 
@@ -270,8 +272,11 @@ def interpreters(root, envs, in_kernel=False):
                          % prefix + (GVISOR_THREADS if in_kernel and name == "chrono" else "")
                          + 'exec "%s/bin/python" "$@"\n' % prefix)
     flags = ["-I", "-c"] if host_mode.native_windows() else ["-c"]
-    run([wrappers["cad"], *flags, "import build123d, OCP, trimesh, coacd, fcl"])
-    run([wrappers["chrono"], *flags, "import pychrono"])
+    # A first import compiles and loads many libraries; one that hangs is named instead of stalling setup.
+    print("checking the cad interpreter", flush=True)
+    run([wrappers["cad"], *flags, "import build123d, OCP, trimesh, coacd, fcl"], timeout=900)
+    print("checking the chrono interpreter", flush=True)
+    run([wrappers["chrono"], *flags, "import pychrono"], timeout=900)
     return wrappers
 
 
