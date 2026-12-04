@@ -272,11 +272,15 @@ def interpreters(root, envs, in_kernel=False):
                          % prefix + (GVISOR_THREADS if in_kernel and name == "chrono" else "")
                          + 'exec "%s/bin/python" "$@"\n' % prefix)
     flags = ["-I", "-c"] if host_mode.native_windows() else ["-c"]
-    # A first import compiles and loads many libraries; one that hangs is named instead of stalling setup.
+    # On Windows a library that cannot load opens a modal error box that nobody sees and the import waits
+    # for it; turn those boxes off so the import fails with the library named, and dump the stack of an
+    # import that still hangs.
+    guard = ("import ctypes, faulthandler; ctypes.windll.kernel32.SetErrorMode(0x8003); "
+             "faulthandler.dump_traceback_later(240, exit=True); ") if host_mode.native_windows() else ""
     print("checking the cad interpreter", flush=True)
-    run([wrappers["cad"], *flags, "import build123d, OCP, trimesh, coacd, fcl"], timeout=900)
+    run([wrappers["cad"], *flags, guard + "import build123d, OCP, trimesh, coacd, fcl"], timeout=900)
     print("checking the chrono interpreter", flush=True)
-    run([wrappers["chrono"], *flags, "import pychrono"], timeout=900)
+    run([wrappers["chrono"], *flags, guard + "import pychrono"], timeout=900)
     return wrappers
 
 
