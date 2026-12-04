@@ -1483,7 +1483,9 @@ def main(argv=None):
     add_doctor_arguments(commands.add_parser("doctor", help="Check the installation without calling a model"))
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(line_buffering=True)   # progress shows at once when output goes to a pipe or a CI log
+        # Progress shows at once in a pipe or CI log; on Windows a pipe uses the ANSI code page, which cannot
+        # encode the box and check marks micromamba prints, so those are replaced rather than raising.
+        sys.stdout.reconfigure(line_buffering=True, errors="replace")
     try:
         value, code = (run_setup if args.command == "setup" else run_doctor)(args)
     except (ValueError, FileNotFoundError) as error:
