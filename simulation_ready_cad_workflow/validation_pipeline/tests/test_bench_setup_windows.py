@@ -226,3 +226,40 @@ class ShownCommand(unittest.TestCase):
     def test_a_command_that_hangs_is_named(self):
         with self.assertRaisesRegex(RuntimeError, "did not finish in 1 seconds"):
             setup.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=1)
+
+
+class HeadlessPychrono(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.prefix = Path(tmp.name)
+        self.package = self.prefix / "Lib/site-packages/pychrono"
+        self.package.mkdir(parents=True)
+        for name in ("core", "fea", "irrlicht", "vsg3d"):
+            (self.package / f"_{name}.pyd").touch()
+            (self.package / f"{name}.py").touch()
+
+    def loads(self, hanging):
+        def run(command, **options):
+            self.assertEqual(options["timeout"], 60)
+            if Path(command[-1]).name.split(".")[0][1:] in hanging:
+                raise RuntimeError("did not finish in 60 seconds")
+            return ""
+        return run
+
+    def test_modules_that_hang_are_set_aside_and_the_rest_kept(self):
+        said = []
+        with patch.object(setup, "run", side_effect=self.loads({"irrlicht", "vsg3d"})):
+            self.assertEqual(setup.headless_pychrono(self.prefix, said.append), ["irrlicht", "vsg3d"])
+        self.assertEqual(sorted(p.name for p in self.package.iterdir()),
+                         ["_core.pyd", "_fea.pyd", "_irrlicht.pyd.disabled", "_vsg3d.pyd.disabled", "core.py",
+                          "fea.py", "irrlicht.py.disabled", "vsg3d.py.disabled"])
+        self.assertIn("irrlicht, vsg3d", said[0])
+        with patch.object(setup, "run", side_effect=self.loads(set())):
+            self.assertEqual(setup.headless_pychrono(self.prefix, said.append), [])   # a second setup keeps them aside
+
+    def test_a_core_that_does_not_load_stops_setup(self):
+        with patch.object(setup, "run", side_effect=self.loads({"core"})), \
+                self.assertRaisesRegex(ValueError, "core module does not load"):
+            setup.headless_pychrono(self.prefix, print)
+

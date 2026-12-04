@@ -968,6 +968,36 @@ def evaluation_only(root, previous, tool, benchmark, announce):
     return record
 
 
+def headless_pychrono(prefix, announce):
+    """Set aside the PyChrono modules that cannot load on this Windows machine; return their names.
+
+    `import pychrono` imports every module of the package, each in a try block. On a machine without a display
+    some graphics libraries (Irrlicht, VSG's ImGui) hang while they load, which no try block catches, so every
+    import of pychrono would hang. Each module is loaded alone with a time limit; one that hangs or fails is
+    renamed *.disabled and the package skips it. The simulations use the core module, which must load."""
+    package = prefix / "Lib/site-packages/pychrono"
+    if not package.is_dir():
+        return []
+    loader = ("import ctypes, os, sys; ctypes.windll.kernel32.SetErrorMode(0x8003); "
+              "os.add_dll_directory(os.path.join(sys.prefix, 'Library', 'bin')); ctypes.WinDLL(sys.argv[1])")
+    disabled = []
+    for library in sorted(package.glob("_*.pyd")):
+        try:
+            run([prefix / "python.exe", "-I", "-c", loader, library], timeout=60)
+            continue
+        except RuntimeError as error:
+            if library.name.startswith("_core."):
+                raise ValueError(f"PyChrono's core module does not load on this machine: {error}") from None
+        name = library.name.split(".")[0][1:]
+        for part in (library, package / f"{name}.py"):
+            if part.is_file():
+                part.replace(part.with_name(part.name + ".disabled"))
+        disabled.append(name)
+    if disabled:
+        announce("PyChrono modules that do not load here and are set aside: " + ", ".join(disabled))
+    return disabled
+
+
 def windows_setup(root, agent, announce):
     if not has(HARNESS):
         raise host_mode.BenchmarkNeedsSandbox(host_mode.BENCHMARK_REFUSAL)
@@ -982,6 +1012,7 @@ def windows_setup(root, agent, announce):
         cli, version = installed_cli(root, agent, client)
         agents[agent] = {"client": client, "cli_version": version, "cli": str(cli)}
     envs = create_environments(root, conda_tool(root, announce), announce, ("cad", "chrono"))
+    headless_pychrono(envs["chrono"], announce)
     python = interpreters(root, envs)
     record = {"schema_version": 1, "home": str(root), "code_root": str(CODE_ROOT),
               "sandbox": host_mode.SANDBOX_NONE, "platform": host_mode.PLATFORM_WINDOWS, "agents": agents,

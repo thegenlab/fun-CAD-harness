@@ -55,10 +55,6 @@ jobs:
       - name: Install CAD and PyChrono
         timeout-minutes: 40
         run: py -3.12 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup setup
-      - name: Diagnose pychrono on Windows (temporary)
-        if: always()
-        timeout-minutes: 15
-        run: '& "$HOME/.funcad/envs/chrono/python.exe" -X utf8 .github/diag_pychrono.py'
       - name: Check the native installation
         run: py -3.12 -m simulation_ready_cad_workflow.validation_pipeline.slim_harness.bench_setup doctor
       - name: Windows unit tests
