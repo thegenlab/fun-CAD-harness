@@ -1102,12 +1102,12 @@ class DashboardModelTests(unittest.TestCase):
             intake.write_text("{}", encoding="utf-8")
 
             remote_package = (
-                "/remote-host/simulation-ready-cad-harness/"
+                "/remote-host/funcad-harness/"
                 "simulation_ready_cad_workflow/demo_machines/"
                 "hinged_toolbox_v1/revision_engineering/package"
             )
             remote_intake = (
-                "/remote-host/simulation-ready-cad-harness/.runtime_runs/"
+                "/remote-host/funcad-harness/.runtime_runs/"
                 "ubuntu-hinged-toolbox-r03/intake_report.json"
             )
 
