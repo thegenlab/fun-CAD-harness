@@ -433,7 +433,7 @@ class FormalTransportTests(unittest.TestCase):
             self.assertTrue(result['cleanup_confirmed'])
             self.assertTrue(result['session_state_preserved'])
             self.assertTrue(result['client_completed'])
-            self.assertEqual(result['response_error_type'], 'JSONDecodeError')
+            self.assertEqual(result['response_error_type'], 'ValueError')
 
 
 if __name__ == '__main__':

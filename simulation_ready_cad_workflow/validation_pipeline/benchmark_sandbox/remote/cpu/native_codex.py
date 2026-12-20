@@ -169,20 +169,40 @@ def _task(path, runtime=None, formal=False):
     value['source_spec'] = str(source)
     if runtime is not None:
         _exclude_account(value, runtime)
-    prompt = Path(value['prompt_file']).read_bytes()
+    prompt_size = Path(value['prompt_file']).stat().st_size
     # A Harness turn's prompt carries the previous evaluation's feedback and is bounded like every other
     # formal client's (formal_limits.PROMPT_BYTES, which the in-sandbox launcher also applies).
     from ...formal_limits import PROMPT_BYTES
     limit = PROMPT_BYTES if formal else 65536
-    if not 0 < len(prompt) <= limit:
+    if not 1 <= prompt_size <= limit:
         raise ValueError('Public prompt must contain 1 through %d bytes' % limit)
     return value
 
 
+def _stream_digest(path, destination=None):
+    digest = hashlib.sha256()
+    size = 0
+    with path.open('rb') as source:
+        while block := source.read(1024 * 1024):
+            if destination is not None:
+                destination.write(block)
+            digest.update(block)
+            size += len(block)
+    return size, digest.hexdigest()
+
+
 def _copy_public(source, target, inventory, prefix, *, formal=False):
-    if formal:
+    if formal and prefix == 'reference':
+        # Native Codex uses disk, not the guest tmpfs. Allow one full author
+        # workspace plus the public SDK, review plan and response schema.
+        from ...formal_limits import PUBLIC_INPUT_BYTES
+        from ...offline_volumes import CPU_WORK_BYTES
+        from ..hpc.prepare import checked_source_files
+        checked_source_files(source, formal=True, file_limit=CPU_WORK_BYTES,
+                             tree_limit=CPU_WORK_BYTES + PUBLIC_INPUT_BYTES)
+    elif formal:
         from ..hpc.prepare import source_files
-        source_files(source, formal=True, reference=prefix=='reference')
+        source_files(source, formal=True)
     target.mkdir(parents=True, exist_ok=False)
     for path in sorted(source.rglob('*')):
         if path.is_symlink():
@@ -192,16 +212,14 @@ def _copy_public(source, target, inventory, prefix, *, formal=False):
             continue
         if not stat.S_ISREG(path.stat().st_mode):
             raise ValueError('Public task trees must contain regular files only')
-        data = path.read_bytes()
-        if not formal and len(data) + sum(row['bytes'] for row in inventory) > MAX_PUBLIC_BYTES:
+        if not formal and path.stat().st_size + sum(row['bytes'] for row in inventory) > MAX_PUBLIC_BYTES:
             raise ValueError('Prepared public task exceeds the 64 MiB bound')
         relative = path.relative_to(source)
         destination = target / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open('xb') as stream:
-            stream.write(data)
-        inventory.append({'path': prefix + '/' + relative.as_posix(), 'bytes': len(data),
-                          'sha256': hashlib.sha256(data).hexdigest()})
+            size, digest = _stream_digest(path, stream)
+        inventory.append({'path': prefix + '/' + relative.as_posix(), 'bytes': size, 'sha256': digest})
 
 
 def prepare_cpu_codex(spec_path, output_directory, *, planned_runtime=None, formal=False):
@@ -319,7 +337,8 @@ def _stage(bundle, runtime, *, harness_control=None, cancel_event=None, formal_t
             raise ValueError('Prepared public file inventory is invalid')
         seen.add(row['path'])
         path = bundle / row['path']
-        if path.is_symlink() or not path.is_file() or path.stat().st_size != row['bytes'] or hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
+        if (path.is_symlink() or not path.is_file() or path.stat().st_size != row['bytes']
+                or _stream_digest(path) != (row['bytes'], row['sha256'])):
             raise ValueError('Prepared public task bytes changed')
     if 'PROMPT.txt' not in seen:
         raise ValueError('Prepared public prompt is absent')
@@ -450,9 +469,9 @@ def _publish(config, secrets, session_identifiers=()):
     selected = []
     total = 0
     formal = bool(config.get('formal_turn'))
-    from ...formal_limits import WORK_BYTES
-    file_bytes = WORK_BYTES if formal else 64 * 1024 * 1024
-    total_bytes = WORK_BYTES if formal else 256 * 1024 * 1024
+    from ...offline_volumes import CPU_WORK_BYTES
+    file_bytes = CPU_WORK_BYTES if formal else 64 * 1024 * 1024
+    total_bytes = CPU_WORK_BYTES if formal else 256 * 1024 * 1024
     if formal:
         from ...formal_state import exclude_work_path, work_export_issues
         config['formal_export_issues'] = work_export_issues(work)
@@ -472,6 +491,9 @@ def _publish(config, secrets, session_identifiers=()):
             total += info.st_size
             if info.st_size > file_bytes or total > total_bytes:
                 raise RuntimeError('Ordinary output exceeds the declared export bound')
+            if formal:
+                selected.append((source.relative_to(work).as_posix(), source))
+                continue
             data = source.read_bytes()
             if any(value in data for value in secrets):
                 raise RuntimeError('Known account value withheld ordinary export')
@@ -496,8 +518,16 @@ def _publish(config, secrets, session_identifiers=()):
             if any(value in data for value in credentials for data in state.values()):
                 raise RuntimeError('Known account value withheld private session handoff')
     destination = root / 'public'
+    if formal:
+        from ...offline_volumes import export, restore
+        volumes = root / 'offline-volumes'
+        index = export(volumes, selected, secrets)
     destination.mkdir(mode=0o700)
     inventory = []
+    if formal:
+        restore(volumes, destination / 'work', index)
+        inventory.extend({'path': 'work/' + name, 'bytes': source.stat().st_size} for name, source in selected)
+        selected = []
     for prefix, files in (('work', selected), ('evidence', evidence.items())):
         for name, data in files:
             path = destination / prefix / name
@@ -511,6 +541,16 @@ def _publish(config, secrets, session_identifiers=()):
         with path.open('xb') as stream:
             stream.write(data)
         path.chmod(0o600)
+    if formal and not config['formal_export_issues']:
+        # Verified work is durable in public/work. Keep failed handoffs for diagnosis.
+        # Cleanup errors must not invalidate a completed turn.
+        try:
+            for i in range(len(index)):
+                (volumes / f'{i}.tgz').unlink()
+            (volumes / 'index.json').unlink()
+            volumes.rmdir()
+        except OSError:
+            config['volume_cleanup_pending'] = True
     return inventory
 
 
@@ -563,6 +603,8 @@ def run_prepared(bundle, runtime_profile, cancel_event=None, *, preflight_only=F
                 owned_worker_stopped=invocation['owned_worker_stopped'], io_threads_stopped=invocation['io_threads_stopped'])
             if clean and same and result['temporary_account_removed']:
                 result['public_export_files'] = _publish(config, secrets, _account_identifiers(original))
+                if config.get('volume_cleanup_pending'):
+                    result['volume_cleanup_pending'] = True
                 result['public_export_released'] = True
                 result['work_export_complete'] = not config.get('formal_export_issues', [])
                 result['export_skipped'] = config.get('formal_export_issues', [])

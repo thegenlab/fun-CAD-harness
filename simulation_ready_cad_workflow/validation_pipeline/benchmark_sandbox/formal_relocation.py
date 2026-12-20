@@ -94,7 +94,7 @@ def rebind_source_stats(value, *, allowed_roots, records, location=''):
     return result
 
 
-def relocate_draft_inputs(work, *, mappings=(), originals, report_path, rebind=False):
+def relocate_draft_inputs(work, *, mappings=(), originals, report_path, rebind=False, install=None):
     """Relocate a copied public draft view using controller-declared roots only.
 
     Source bytes and stored source/mesh hashes remain unchanged. Originals and
@@ -147,6 +147,9 @@ def relocate_draft_inputs(work, *, mappings=(), originals, report_path, rebind=F
         # Mapping a path never changes its expected hash. Failed documents keep
         # every original stat cache so their actual readers still reject them.
         for path, data in pending:
+            if install is not None:
+                install(path, data)
+                continue
             mode = stat.S_IMODE(path.stat().st_mode)
             path.chmod(mode | stat.S_IWUSR)
             try:

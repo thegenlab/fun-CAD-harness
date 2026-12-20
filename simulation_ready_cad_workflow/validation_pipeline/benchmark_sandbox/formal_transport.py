@@ -725,8 +725,11 @@ def main():
         return 0 if result['passed'] else 125 if result['status'] == 'cancelled' else 1
     except Exception as error:
         from .agent_adapter import AdapterError
-        # Only an adapter's own refusal carries a message a user can act on; other failures stay type-only.
+        from .formal_limits import PublicInputSizeError
+        # Keep other failures type-only. Capacity diagnostics contain counts, never source paths.
         shown = {'adapter_error': str(error)} if isinstance(error, AdapterError) else {}
+        if isinstance(error, PublicInputSizeError):
+            shown['input_size_error'] = str(error)
         _save(output / 'transport-error.json', {'error_type': type(error).__name__, 'timer_owner': 'harness', **shown})
         if not (output / 'formal-receipt.json').is_file():
             _save(output / 'formal-receipt.json', {'schema_version': 1, 'client': request.get('client'),
@@ -734,7 +737,7 @@ def main():
                 'client_completed': False, 'artifacts_released': False, 'session_id': None,
                 'session_state_path': None, 'exported_work_path': None,
                 'backend_receipt': {'error_type': type(error).__name__, **shown}})
-        print('Formal transport failed: ' + type(error).__name__ + (': ' + shown['adapter_error'] if shown else ''),
+        print('Formal transport failed: ' + type(error).__name__ + (': ' + next(iter(shown.values())) if shown else ''),
               file=sys.stderr, flush=True)
         return 1
     finally:

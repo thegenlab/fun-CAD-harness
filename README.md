@@ -160,6 +160,17 @@ name or secret of another shape is not recognised. `--no-redact` keeps everythin
 
 ---
 
+### Native CPU Codex handoff
+
+On the formal native CPU backend, Codex can export up to 32 GiB of work
+including generated evidence. Allow space for the working tree, compressed
+volumes and restored output. The reviewer can receive that design plus the
+ordinary 64 MiB allowance for supporting inputs. Other backends keep their
+own limits. If a volume fails verification, keep the run directory for
+diagnosis. Successful restores release the compressed volumes. Host publication
+stages bulk writes first and rolls back file changes on caught errors. A process
+kill or machine crash during publication can still require manual recovery.
+
 ## Details
 
 ### Platforms
