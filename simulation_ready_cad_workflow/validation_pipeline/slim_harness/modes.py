@@ -43,6 +43,13 @@ def reviewer_request(worker_provider, model, reasoning, binding, *, workspace=No
     if provider is not None:
         provider = normalize_worker_provider(provider, workspace)
     if binding is not None:
+        from . import bench
+        # Only bench run can select this preset. Preserve fresh sessions and the binding clock.
+        if binding == bench.MIXED:
+            if (worker_provider, model, reasoning) != bench.MIXED_AUTHOR:
+                raise ValueError("--internal-mixed requires Codex gpt-6.3-astra high")
+            binding = "fresh"
+            model, reasoning = bench.MIXED_REVIEWER
         if binding not in BINDING_MODES:
             raise ValueError("Binding mode must be one of " + ", ".join(BINDING_MODES))
         if any(value is not None for value in (provider, reviewer_model, reviewer_reasoning, executable, reviewer_context_window)):

@@ -129,6 +129,19 @@ funcad bench status runs/my-model
 Running the same `bench run` command again continues an interrupted run: ended tasks are skipped and
 interrupted ones resume.
 
+### Internal mixed-review experiment
+
+Add `--internal-mixed` to `funcad bench run -a codex -m gpt-6.3-astra --reasoning high -o runs/mixed`
+to use a fresh GPT-6 Astra medium reviewer for each binding. Repeat the flag
+when resuming. This preset retains the binding deadline and records
+`track: internal` and `protocol: internal-v2-mixed`. Do not submit this
+report as protocol v1. Without the flag the reviewer still matches the author.
+
+Independently of this preset, a template may declare `STRUCTURE_MOTION`
+by trial and role. A binding then maps roles to distinct prepared bodies in
+`STRUCTURE_BODIES`. The recorded motion must satisfy the declared movement
+in addition to existing checks. Templates without declarations are unchanged.
+
 ### Submit to the leaderboard
 
 ```bash

@@ -33,6 +33,9 @@ from ..mechanism.io import write_json_atomic
 from . import host_mode
 
 BENCHMARK, PROTOCOL, BINDING = "FunCADBench", "v1", "fresh"
+MIXED = "internal-v2-mixed"
+MIXED_AUTHOR = ("codex", "gpt-6.3-astra", "high")
+MIXED_REVIEWER = ("gpt-6-astra", "medium")
 BUDGET_HOURS, SIMULATION_SECONDS, AUDIT_SECONDS = 3, 300, 600
 RESULT_FILE, REPLAY_FILE = "bench-result.json", "bench-replay.json"
 NOT_INSTALLED = ("FunCADBench is not installed: the bench commands need the funcadbench package and its task "
@@ -108,6 +111,14 @@ def execution_mode(workspace=None):
         return "unavailable"
 
 
+def result_protocol(request):
+    # Earlier cluster pilot workflows recorded the two roles but no protocol key.
+    if (request.get("reviewer_model"), request.get("reviewer_reasoning_effort")) == MIXED_REVIEWER and (
+            request.get("worker_provider"), request.get("model"), request.get("reasoning_effort")) == MIXED_AUTHOR:
+        return MIXED
+    return PROTOCOL
+
+
 def write_result(workspace, project):
     """bench-result.json for a project that `bench run` created; the verdict is the project's own."""
     host_mode.refuse_benchmark(workspace)
@@ -122,7 +133,7 @@ def write_result(workspace, project):
     budget = read(ledger) if ledger.is_file() else {}
     hours = (budget.get("config") or {}).get("hours")
     result = {
-        "benchmark": BENCHMARK, "protocol": PROTOCOL, "task": task, "family": family, "project": project.name,
+        "benchmark": BENCHMARK, "protocol": result_protocol(request), "task": task, "family": family, "project": project.name,
         "binding": request["binding"], "model": request.get("model"),
         "worker_provider": request.get("worker_provider"), "reasoning": request.get("reasoning_effort"),
         "status": "passed" if state.get("complete_instance_pass") is True else "not_passed",
@@ -132,13 +143,15 @@ def write_result(workspace, project):
         "execution": execution_mode(workspace),
         "written_utc": datetime.now(timezone.utc).isoformat(),
     }
+    if result["protocol"] == MIXED:
+        result.update(reviewer_model=request["reviewer_model"], reviewer_reasoning=request["reviewer_reasoning_effort"])
     write_json_atomic(project / RESULT_FILE, result)
     return result
 
 
 def run(workspace, task, *, worker_provider="codex", model=None, reasoning=None, project=None,
-        executable="codex", chrono_python=None, context_window=None, start=None):
-    """Start one protocol-v1 attempt and, when it has ended, write its bench-result.json."""
+        executable="codex", chrono_python=None, context_window=None, start=None, internal_mixed=False):
+    """Start one sandboxed attempt and, when it has ended, write its bench-result.json."""
     host_mode.refuse_benchmark(workspace)
     from .budget import get_tier
     from .construction_budget import BudgetConfig
@@ -150,7 +163,7 @@ def run(workspace, task, *, worker_provider="codex", model=None, reasoning=None,
         _require_formal(workspace)
         from .cli import start
     outcome = start(
-        workspace, project_id, None, mode="benchmark", template_family=family, binding=BINDING, tier="high",
+        workspace, project_id, None, mode="benchmark", template_family=family, binding=MIXED if internal_mixed else BINDING, tier="high",
         budget_config=BudgetConfig(hours=BUDGET_HOURS, simulation_timeout_seconds=SIMULATION_SECONDS,
                                    max_tests=tier.max_tasks_per_design, max_tasks=tier.max_tasks_per_design,
                                    audit_timeout_seconds=AUDIT_SECONDS),
@@ -183,7 +196,7 @@ def replay(workspace, source, *, output=None, chrono_python=None, evaluate=None)
     record = evaluate(family, found[0], found[1], output,
                       chrono_python=chrono_python or state.get("chrono_python"))
     report = {
-        "benchmark": BENCHMARK, "protocol": PROTOCOL, "source": str(source), "replay": str(output),
+        "benchmark": BENCHMARK, "protocol": result_protocol(state.get("request", {})), "source": str(source), "replay": str(output),
         "task": record["task"], "family": record["family"], "model": (state.get("request") or {}).get("model"),
         "recorded": recorded.get("status") if recorded else None, "replayed": record["status"],
         # Only a recorded pass is vouched for: without the run's 300 s limit a recorded failure may pass here.
@@ -215,6 +228,9 @@ def add_parser(sub):
     start.add_argument("-o", "--output", type=Path, required=True, help="Output directory of this run")
     start.add_argument("--shard", default=None, help="I/N: run the I-th of N parts of the task list (several machines)")
     one = commands.add_parser("_task")  # one dispatch of `bench run`
+    for parser in (start, one):
+        parser.add_argument("--internal-mixed", action="store_true",
+                            help="Internal only: Codex gpt-6.3-astra high with fresh gpt-6-astra medium reviewer")
     one.add_argument("--task", required=True)
     one.add_argument("--project", required=True)
     one.add_argument("--chrono-python", default=None)
@@ -256,11 +272,11 @@ def command(args):
         if args.jobs is not None and args.jobs < 1:
             raise ValueError("--jobs must be at least 1")
         summary = bench_batch.run(args.output, agent=args.agent, model=args.bench_model, reasoning=args.bench_reasoning,
-                                  tasks=args.tasks, jobs=args.jobs, shard_spec=args.shard)
+                                  internal_mixed=args.internal_mixed, tasks=args.tasks, jobs=args.jobs, shard_spec=args.shard)
         return summary, 0 if summary["complete"] else 2
     if args.bench_command == "_task":
         result = run(args.workspace, args.task, project=args.project, worker_provider=args.worker_provider,
-                     model=args.model, reasoning=args.reasoning, executable=args.codex,
+                     internal_mixed=args.internal_mixed, model=args.model, reasoning=args.reasoning, executable=args.codex,
                      chrono_python=args.chrono_python or os.environ.get("SIMREADY_PYCHRONO_EXECUTABLE"),
                      context_window=args.context_window)
         return result, 0 if result["status"] in ("passed", "not_passed", "running") else 2

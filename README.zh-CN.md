@@ -95,6 +95,12 @@ funcad bench status runs/my-model
 
 `-a` 指定已配置的智能体：`kimi`、`codex`、`claude-code` 或自定义智能体。中断后再次执行相同的 `bench run` 命令会跳过已结束的任务，继续未完成的任务。
 
+### 内部双模型实验
+
+在 `funcad bench run -a codex -m gpt-6.3-astra --reasoning high -o runs/mixed` 后加 `--internal-mixed`，每次绑定由新的 GPT-6 Astra Medium 会话完成。续跑时保留该参数。绑定限时不变，报告标为 `track: internal` 和 `protocol: internal-v2-mixed`，不能作为标准 v1 提交。默认仍使用与构造方相同的模型和推理强度。
+
+模板还可独立声明按工况和角色划分的 `STRUCTURE_MOTION`。绑定须用 `STRUCTURE_BODIES` 将角色映射到不同实体。除原有检查外，记录的运动也须满足声明。未声明的模板不受影响。
+
 ### 提交到排行榜
 
 ```bash

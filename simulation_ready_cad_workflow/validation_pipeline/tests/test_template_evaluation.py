@@ -46,6 +46,45 @@ class SubmittedBinding(evaluation.Host):
         self.stages.append(name)
 
 
+class StructuralMotionTests(unittest.TestCase):
+    def test_independent_roles_cannot_share_one_body(self):
+        from benchmark_templates.runtime import Template, Trial
+        from ..slim_harness.template_tasks import resolved_plan
+        template = Template("example", (), (), (Trial("cycle", 1., (), ()),))
+        rules = {"cycle": {"left": "turn", "right": "turn"}}
+        self.assertNotIn("structure_motion", resolved_plan(template, {})["trials"][0])
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            resolved_plan(template, {}, rules, {"left": "shaft", "right": "shaft"})
+        separate = resolved_plan(template, {}, rules, {"left": "x", "right": "y"})
+        self.assertEqual(separate["trials"][0]["structure_motion"]["right"]["body"], "y")
+
+    def test_passing_scalars_do_not_replace_source_motion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            trial = {"id": "play", "duration_s": 1., "checks": [{"id": "speed"}],
+                     "structure_motion": {"record": {"body": "disc", "motion": "drop_turn"}}}
+            prepared = {"bodies": [{"id": "disc", "fixed": False}]}
+            write(root / "summary.json", {"trials": [{"id": "play", "status": "completed",
+                  "functional_pass": True, "checks": [{"id": "speed", "passed": True}], "steps": 1}]})
+            write(root / "native-model-binding.json", {"body_ids": ["disc"], "trial_id": "play",
+                  "source_model_retained": True, "source_callbacks_retained": True})
+            write(root / "play/report.json", {"status": "completed", "steps": 1, "actual_time_s": 1.})
+            (root / "play/motion.csv").write_text("time_s,native_time_s\n0,0\n1,1\n")
+
+            def accepted(z, rotation):
+                samples = [{"time_s": t, "bodies": {"disc": {"position_m": [0, 0, height],
+                            "rotation_wxyz": q}}} for t, height, q in
+                           [(0, 0, [1, 0, 0, 0]), (1, z, rotation)]]
+                (root / "play/body_poses.jsonl").write_text("\n".join(map(json.dumps, samples)))
+                return evaluation.trial_complete(root, trial, prepared)
+
+            self.assertFalse(accepted(-.02, [-1, 0, 0, 0]))
+            self.assertFalse(accepted(.02, [0, 0, 0, 1]))
+            self.assertTrue(accepted(-.02, [0, 0, 0, 1]))
+            prepared["bodies"][0]["fixed"] = True
+            self.assertFalse(accepted(-.02, [0, 0, 0, 1]))
+
+
 class StandaloneEvaluationTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

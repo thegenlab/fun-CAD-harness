@@ -67,7 +67,42 @@ def implementation_binding(extra=()):
     return bound_files(files)
 
 
-def trial_complete(directory, trial, prepared):
+def structural_motion(requirements, prepared, samples):
+    """Check real excursions from the initial pose, independent of the binding's scalar signals."""
+    movable = {b["id"] for b in prepared["bodies"] if not b["fixed"]}
+    evidence = {}
+    initial = None
+    for sample in samples:
+        poses = sample["bodies"]
+        if initial is None:
+            initial = poses
+        for role, rule in requirements.items():
+            body = rule["body"]
+            start, current = initial[body], poses[body]
+            a, b = start["position_m"], current["position_m"]
+            q, r = start["rotation_wxyz"], current["rotation_wxyz"]
+            # q and -q represent the same attitude.
+            cosine = abs(sum(x*y for x, y in zip(q, r))) / (math.hypot(*q) * math.hypot(*r))
+            row = evidence.setdefault(role, dict(body=body, motion=rule["motion"], travel_m=0.,
+                                                 angle_rad=0., drop_m=0., rise_m=0.))
+            row["travel_m"] = max(row["travel_m"], math.dist(a, b))
+            row["angle_rad"] = max(row["angle_rad"], 2 * math.acos(min(1., cosine)))
+            row["drop_m"] = max(row["drop_m"], a[2] - b[2])
+            row["rise_m"] = max(row["rise_m"], b[2] - a[2])
+    for row in evidence.values():
+        # Reject numerical chatter. Task-specific stroke, contact and timing
+        # tests remain mandatory and determine the actual working ranges.
+        turns = row["angle_rad"] > .01
+        row["passed"] = row["body"] in movable and {
+            "turn": turns,
+            "move": turns or row["travel_m"] > 1e-5,
+            "drop_turn": turns and row["drop_m"] > 1e-5,
+            "rise_turn": turns and row["rise_m"] > 1e-5,
+        }[row["motion"]]
+    return evidence
+
+
+def trial_complete(directory, trial, prepared, *, structure_report=None):
     """A full CSV and complete original-body pose interval must back each verdict."""
     native = read(directory / "summary.json")["trials"]
     if len(native) != 1 or native[0].get("id") != trial["id"]:
@@ -113,6 +148,13 @@ def trial_complete(directory, trial, prepared):
                 return False
             first = now if first is None else first
             previous = last = now
+    if trial.get("structure_motion"):
+        with (inner / "body_poses.jsonl").open(encoding="utf-8") as stream:
+            evidence = structural_motion(trial["structure_motion"], prepared, map(json.loads, stream))
+        if structure_report is not None:
+            structure_report.update(evidence)
+        if not evidence or any(not item["passed"] for item in evidence.values()):
+            return False
     receipt = read(directory / "native-model-binding.json")
     return (first == 0. and last is not None and abs(last - trial["duration_s"]) < 1e-9
             and receipt.get("source_model_retained") is True
@@ -456,10 +498,14 @@ def evaluate(host):
                 command("run", {**request, "prepared": str(prepared_file), "output": str(output),
                                 "trial": trial["id"], "step_s": host.step_s}, host.chrono_python, timeout)
                 native = read(output / "summary.json")["trials"][0]
+                report = {}
                 row.update(execution_status=native["status"], assertions=native.get("checks", []),
-                           physical_pass=trial_complete(output, trial, prepared))
+                           physical_pass=trial_complete(output, trial, prepared, structure_report=report))
+                if report:
+                    row["structural_motion"] = report
                 if not row["physical_pass"]:
-                    row["failure"] = native
+                    failed = [role for role, item in report.items() if not item["passed"]]
+                    row["failure"] = {"missing_structural_motion": failed} if failed else native
             except host.budget_errors as exc:
                 row.update(execution_status="BUDGET_EXHAUSTED", failure={"issues": [str(exc)]})
                 raise

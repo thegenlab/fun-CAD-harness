@@ -380,6 +380,9 @@ class ProjectHost(evaluation.Host):
             "bodies, source callbacks before_step/after_step/commit_inputs and the prepared model unchanged. "
             "Existing observer wrappers may wrap source callbacks, retaining and calling the original hook. "
             "Map observations through real signals and operations, never expected outputs or substitute mechanics. "
+            "If the template declares STRUCTURE_MOTION, export STRUCTURE_BODIES mapping every named "
+            "role to its distinct moving source body ID. Trace each role to the actual working part in "
+            "the supplied geometry and mechanism. Report absent parts instead of mapping unrelated movers. "
             "Keep binding dependencies in the binding directory. "
             + ("Find prepared.json through the source_dir argument or relative to binding.py, never by an "
                "absolute path: the binding is evaluated again in another location. " if self.protocol_binding else "")
