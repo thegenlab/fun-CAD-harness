@@ -29,6 +29,12 @@ FORMAL_CONTROLLER_STOP_SECONDS = POST_MODEL_CAPTURE_SECONDS + 300
 FORMAL_WORKFLOW_STOP_SECONDS = FORMAL_CONTROLLER_STOP_SECONDS + 300
 
 
+class PublicInputSizeError(ValueError):
+    """Size-only diagnostic suitable for a public transport receipt."""
+    def __init__(self, scope, observed, limit):
+        super().__init__(f'Public tree exceeds the bounded input size: {scope} {observed} > {limit} bytes')
+
+
 def validate_staged_bytes(*, work, session, reference, task, prompt, relocation=0):
     observed = 2 * work + 2 * session + reference + task + prompt + relocation
     if observed > STAGED_BYTES:

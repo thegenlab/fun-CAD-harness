@@ -40,11 +40,17 @@ def load_file_module(path, name):
 
 
 def source_files(root, *, formal=False, reference=False):
-    from ...formal_state import MANAGED_WORK_CONTROL_NAMES
-    total = 0
-    files = []
     tree_limit = PUBLIC_REFERENCE_BYTES if formal and reference else PUBLIC_INPUT_BYTES
     file_limit = WORK_BYTES if formal and reference else PUBLIC_FILE_BYTES
+    return checked_source_files(root, formal=formal, tree_limit=tree_limit, file_limit=file_limit)
+
+
+def checked_source_files(root, *, formal, tree_limit, file_limit):
+    """Apply the same public-tree restrictions to disk-backed CPU and tmpfs guest inputs."""
+    from ...formal_state import MANAGED_WORK_CONTROL_NAMES
+    from ...formal_limits import PublicInputSizeError
+    total = 0
+    files = []
     for path in sorted(Path(root).rglob('*')):
         relative = path.relative_to(root)
         if path.is_symlink():
@@ -57,9 +63,12 @@ def source_files(root, *, formal=False, reference=False):
                 {'.benchmark-sandbox', 'auth.json', 'credentials.json'} for part in relative.parts):
             raise ValueError('Native controls and credentials are not public reference data')
         if path.is_file():
-            total += path.stat().st_size
-            if path.stat().st_size > file_limit or total > tree_limit:
-                raise ValueError('Public tree exceeds the bounded input size')
+            size = path.stat().st_size
+            total += size
+            if size > file_limit:
+                raise PublicInputSizeError('file', size, file_limit)
+            if total > tree_limit:
+                raise PublicInputSizeError('tree', total, tree_limit)
             files.append(path)
     return files
 

@@ -672,6 +672,16 @@ def prepare_turn(worker, workspace, prompt, output, *, images=(), readonly=False
             'guest_reference': layout['reference']}
 
 
+def _same_content(left, right):
+    if left.stat().st_size != right.stat().st_size:
+        return False
+    with left.open('rb') as a, right.open('rb') as b:
+        while block := a.read(1024 * 1024):
+            if block != b.read(len(block)):
+                return False
+        return not b.read(1)
+
+
 def _publish_work(source, destination, *, seed=None, complete=False, original_copies=None,
                   guest_work=None, relocation_private=None):
     source, destination = Path(source).resolve(), Path(destination).resolve()
@@ -693,12 +703,12 @@ def _publish_work(source, destination, *, seed=None, complete=False, original_co
             unfiltered = original_copies / relative if original_copies is not None else original
             comparison = unfiltered if unfiltered.is_file() else original
             if original.is_file():
-                if not target.is_file() or target.read_bytes() != comparison.read_bytes():
+                if not target.is_file() or not _same_content(target, comparison):
                     raise ValueError('The host design changed during the sandbox turn')
                 # Unchanged by the agent: the host already holds these bytes (its own
                 # unfiltered original when the staged copy was filtered or relocated).
                 # Not rewriting it also keeps a cached mesh shared with earlier revisions.
-                if path.read_bytes() == original.read_bytes():
+                if _same_content(path, original):
                     continue
             elif target.exists():
                 raise ValueError('A host file appeared during the sandbox turn')
@@ -718,14 +728,14 @@ def _publish_work(source, destination, *, seed=None, complete=False, original_co
             if target.exists():
                 unfiltered = original_copies / relative if original_copies is not None else original
                 comparison = unfiltered if unfiltered.is_file() else original
-                if not target.is_file() or target.read_bytes() != comparison.read_bytes():
+                if not target.is_file() or not _same_content(target, comparison):
                     raise ValueError('The host design changed during the sandbox turn')
                 deletions.append(target)
     for path, target in selected:
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(target.name + '.sandbox-new')
-        with temporary.open('xb') as stream:
-            stream.write(path.read_bytes())
+        with path.open('rb') as incoming, temporary.open('xb') as stream:
+            shutil.copyfileobj(incoming, stream, length=1024 * 1024)
         temporary.replace(target)
     for target in deletions:
         target.unlink()
@@ -1015,9 +1025,11 @@ def run_turn(worker, workspace, prompt, output_dir, timeout_seconds, *, images=(
     if error is None and _provider_error(receipt) is not None:
         error = _provider_error(receipt)
     elif error is None and (receipt.get('status') == 'controller_failed' or receipt.get('cleanup_confirmed') is not True):
-        refused = (receipt.get('backend_receipt') or {}).get('adapter_error')
+        backend = receipt.get('backend_receipt') or {}
+        refused = backend.get('adapter_error')
         error = {'kind': 'sandbox', 'needs_external_action': True,
                  'message': ('The agent adapter refused the turn: ' + refused) if isinstance(refused, str) else
+                            backend.get('input_size_error') or
                             'Sandbox execution or cleanup failed; preserve the turn for runtime repair.'}
     elif error is None and (receipt.get('configuration_error') or {}).get('code') == 'NATIVE_VISUAL_AUDIT_UNVERIFIED':
         error = {'kind': 'visual_policy_configuration', 'needs_external_action': True,
