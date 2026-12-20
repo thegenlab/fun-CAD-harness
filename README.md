@@ -135,12 +135,19 @@ Add `--internal-mixed` to `funcad bench run -a codex -m gpt-6.3-astra --reasonin
 to use a fresh GPT-6 Astra medium reviewer for each binding. Repeat the flag
 when resuming. This preset retains the binding deadline and records
 `track: internal` and `protocol: internal-v2-mixed`. Do not submit this
-report as protocol v1. Without the flag the reviewer still matches the author.
+report as protocol v1. Resume, reporting and export check each saved workflow
+against the batch protocol and reject conflicts. Without the flag the reviewer
+still matches the author.
 
 Independently of this preset, a template may declare `STRUCTURE_MOTION`
 by trial and role. A binding then maps roles to distinct prepared bodies in
 `STRUCTURE_BODIES`. The recorded motion must satisfy the declared movement
-in addition to existing checks. Templates without declarations are unchanged.
+in addition to existing checks. The solver records maximum excursions from
+the initial pose at each accepted step for the declared bodies. A turn requires
+more than 0.01 rad. A move requires a turn or more than 0.00001 m of translation.
+The rise and drop rules require both a turn and a vertical excursion over
+0.00001 m in the specified direction during the trial, possibly at different
+steps. Templates without declarations keep the original reviewer prompt.
 
 ### Submit to the leaderboard
 

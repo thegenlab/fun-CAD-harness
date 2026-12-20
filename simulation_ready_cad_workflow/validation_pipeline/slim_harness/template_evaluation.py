@@ -67,28 +67,16 @@ def implementation_binding(extra=()):
     return bound_files(files)
 
 
-def structural_motion(requirements, prepared, samples):
-    """Check real excursions from the initial pose, independent of the binding's scalar signals."""
+def structural_motion(requirements, prepared, extrema):
+    """Apply the template rules to native per-step extrema for the declared bodies."""
     movable = {b["id"] for b in prepared["bodies"] if not b["fixed"]}
     evidence = {}
-    initial = None
-    for sample in samples:
-        poses = sample["bodies"]
-        if initial is None:
-            initial = poses
-        for role, rule in requirements.items():
-            body = rule["body"]
-            start, current = initial[body], poses[body]
-            a, b = start["position_m"], current["position_m"]
-            q, r = start["rotation_wxyz"], current["rotation_wxyz"]
-            # q and -q represent the same attitude.
-            cosine = abs(sum(x*y for x, y in zip(q, r))) / (math.hypot(*q) * math.hypot(*r))
-            row = evidence.setdefault(role, dict(body=body, motion=rule["motion"], travel_m=0.,
-                                                 angle_rad=0., drop_m=0., rise_m=0.))
-            row["travel_m"] = max(row["travel_m"], math.dist(a, b))
-            row["angle_rad"] = max(row["angle_rad"], 2 * math.acos(min(1., cosine)))
-            row["drop_m"] = max(row["drop_m"], a[2] - b[2])
-            row["rise_m"] = max(row["rise_m"], b[2] - a[2])
+    for role, rule in requirements.items():
+        values = extrema[rule["body"]]
+        metrics = {key: values[key] for key in ("travel_m", "angle_rad", "drop_m", "rise_m")}
+        if not all(math.isfinite(value) and value >= 0 for value in metrics.values()):
+            raise ValueError("Invalid native motion extrema")
+        evidence[role] = dict(body=rule["body"], motion=rule["motion"], **metrics)
     for row in evidence.values():
         # Reject numerical chatter. Task-specific stroke, contact and timing
         # tests remain mandatory and determine the actual working ranges.
@@ -149,8 +137,10 @@ def trial_complete(directory, trial, prepared, *, structure_report=None):
             first = now if first is None else first
             previous = last = now
     if trial.get("structure_motion"):
-        with (inner / "body_poses.jsonl").open(encoding="utf-8") as stream:
-            evidence = structural_motion(trial["structure_motion"], prepared, map(json.loads, stream))
+        extrema = report.get("motion_extrema", {})
+        if set(extrema) != {rule["body"] for rule in trial["structure_motion"].values()}:
+            return False
+        evidence = structural_motion(trial["structure_motion"], prepared, extrema)
         if structure_report is not None:
             structure_report.update(evidence)
         if not evidence or any(not item["passed"] for item in evidence.values()):

@@ -268,6 +268,7 @@ def execute(
     step_s,
     trial_id=None,
     startup_seconds=None,
+    motion_bodies=(),
 ):
     """Calls the same physics executor; a start-up prefix does not count as the full function passing."""
     template.validate()
@@ -350,6 +351,7 @@ def execute(
                 output=destination,
                 required_signals=tuple(required),
                 sample_times=tuple(x for x in boundaries if x <= duration),
+                motion_bodies=motion_bodies,
             )
             record.update(
                 status=result["status"],

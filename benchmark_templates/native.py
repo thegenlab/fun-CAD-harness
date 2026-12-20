@@ -350,6 +350,33 @@ class NativeModel:
     _default_update_api: str | None = field(default=None, init=False)
 
 
+def body_pose(body):
+    pos, rot = body.GetPos(), body.GetRot()
+    return {"position_m": [pos.x, pos.y, pos.z], "rotation_wxyz": [rot.e0, rot.e1, rot.e2, rot.e3]}
+
+
+class MotionExtrema:
+    """Maximum excursions from the initial pose, independent of replay frame rate."""
+
+    def __init__(self, initial):
+        self.initial = initial
+        self.values = {name: dict(travel_m=0., angle_rad=0., drop_m=0., rise_m=0.) for name in initial}
+
+    def observe(self, name, pose):
+        start = self.initial[name]
+        a, b = start["position_m"], pose["position_m"]
+        q, r = start["rotation_wxyz"], pose["rotation_wxyz"]
+        if not all(map(math.isfinite, (*a, *b, *q, *r))):
+            raise ValueError("Nonfinite structural motion pose")
+        # Opposite quaternions represent the same attitude.
+        cosine = abs(sum(x*y for x, y in zip(q, r))) / (math.hypot(*q) * math.hypot(*r))
+        row = self.values[name]
+        row["travel_m"] = max(row["travel_m"], math.dist(a, b))
+        row["angle_rad"] = max(row["angle_rad"], 2 * math.acos(min(1., cosine)))
+        row["drop_m"] = max(row["drop_m"], a[2] - b[2])
+        row["rise_m"] = max(row["rise_m"], b[2] - a[2])
+
+
 def run(
     model,
     operations,
@@ -360,6 +387,7 @@ def run(
     preparation_end_s=None,
     required_signals=(),
     sample_times=(),
+    motion_bodies=(),
 ):
     duration_s = canonical_time(duration_s)
     sample_times = tuple(canonical_time(t) for t in sample_times)
@@ -440,6 +468,8 @@ def run(
     # Native rigid body poses for review: saved every 20 ms and at trial boundaries, convenient for replay from the original CAD.
     # This is only sampled visual evidence and does not pose as a step-by-step audit of original BRep penetration.
     pose_bodies = getattr(model, "objects", {}).get("bodies", {})
+    tracked = {name: pose_bodies[name] for name in motion_bodies}
+    motion = MotionExtrema({name: body_pose(body) for name, body in tracked.items()}) if tracked else None
     pose_stream = (
         (output / "body_poses.jsonl").open("w", encoding="utf-8")
         if pose_bodies
@@ -450,13 +480,7 @@ def run(
     def record_poses(t):
         if pose_stream is None:
             return
-        values = {}
-        for name, body in pose_bodies.items():
-            pos, rot = body.GetPos(), body.GetRot()
-            values[name] = {
-                "position_m": [pos.x, pos.y, pos.z],
-                "rotation_wxyz": [rot.e0, rot.e1, rot.e2, rot.e3],
-            }
+        values = {name: body_pose(body) for name, body in pose_bodies.items()}
         sample = {"time_s": t, "bodies": values}
         # Preserve actual conditional support activity for the existing saved-pose
         # source audit. These are source-model observations, not inferred states.
@@ -592,6 +616,9 @@ def run(
                         *resistance.power.values(),
                     ]
                 )
+                if motion is not None:
+                    for name, body in tracked.items():
+                        motion.observe(name, body_pose(body))
                 if now >= pose_next - 1e-12 or now in boundaries:
                     record_poses(now)
                     while pose_next <= now + 1e-12:
@@ -629,6 +656,8 @@ def run(
             "events": events,
             "observation_events": list(getattr(model, "observation_events", ())),
         }
+        if motion is not None:
+            report["motion_extrema"] = motion.values
         (output / "report.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
         )

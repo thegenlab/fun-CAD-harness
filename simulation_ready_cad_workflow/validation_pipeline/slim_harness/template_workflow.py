@@ -1,6 +1,7 @@
 """Template stages inside Slim's existing build/revise loop; no new physics engine."""
 from __future__ import annotations
 
+import ast
 import json
 import os
 from pathlib import Path
@@ -368,6 +369,22 @@ class ProjectHost(evaluation.Host):
             role = binder_role(flow.project, flow.state)
         except FileNotFoundError as error:
             raise evaluation.Ended("HARNESS_ERROR", [str(error)]) from None
+        # Inspect declarations without executing untrusted template code on the host.
+        motion_hint = ""
+        source_text = Path(context["template"]).read_text(encoding="utf-8-sig")
+        if "STRUCTURE_MOTION" in source_text:
+            try:
+                tree = ast.parse(source_text)
+            except SyntaxError:
+                pass  # The template precheck reports syntax errors.
+            else:
+                if any(isinstance(node, ast.Name) and node.id == "STRUCTURE_MOTION"
+                       and isinstance(node.ctx, ast.Store) for node in ast.walk(tree)):
+                    motion_hint = (
+                        "If the template declares STRUCTURE_MOTION, export STRUCTURE_BODIES mapping every named "
+                        "role to its distinct moving source body ID. Trace each role to the actual working part in "
+                        "the supplied geometry and mechanism. Report absent parts instead of mapping unrelated movers. "
+                    )
         prompt = (
             role + f"Read {flow.workspace / 'benchmark_templates/AUTHORING_API.md'}. "
             + ("Write all newly authored explanations, parameter provenance, code comments and reports in English. "
@@ -380,9 +397,7 @@ class ProjectHost(evaluation.Host):
             "bodies, source callbacks before_step/after_step/commit_inputs and the prepared model unchanged. "
             "Existing observer wrappers may wrap source callbacks, retaining and calling the original hook. "
             "Map observations through real signals and operations, never expected outputs or substitute mechanics. "
-            "If the template declares STRUCTURE_MOTION, export STRUCTURE_BODIES mapping every named "
-            "role to its distinct moving source body ID. Trace each role to the actual working part in "
-            "the supplied geometry and mechanism. Report absent parts instead of mapping unrelated movers. "
+            f"{motion_hint}"
             "Keep binding dependencies in the binding directory. "
             + ("Find prepared.json through the source_dir argument or relative to binding.py, never by an "
                "absolute path: the binding is evaluated again in another location. " if self.protocol_binding else "")

@@ -275,9 +275,11 @@ def main():
                 raise ValueError(f"Unknown prepared bodies in STRUCTURE_BODIES: {sorted(unknown)}")
         precheck_binding(template, binding, protocol, request, runtime, created)
         return
+    trial = next(t for t in plan["trials"] if t["id"] == request["trial"])
+    tracked = tuple(rule["body"] for rule in trial.get("structure_motion", {}).values())
     runtime.execute(template, checked_binding(binding, request, runtime, created), protocol,
                     source_dir=request["prepared"], output=request["output"],
-                    step_s=request["step_s"], trial_id=request["trial"])
+                    step_s=request["step_s"], trial_id=request["trial"], motion_bodies=tracked)
 
 
 if __name__ == "__main__":
