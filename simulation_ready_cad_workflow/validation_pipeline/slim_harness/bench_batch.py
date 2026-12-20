@@ -113,7 +113,7 @@ def owned(directory):
         yield
 
 
-def prepare(directory, *, agent, model, reasoning, tasks, code_root, data_root=None, sandbox="full"):
+def prepare(directory, *, agent, model, reasoning, tasks, code_root, data_root=None, sandbox="full", internal_mixed=False):
     """Create or reopen an output directory; the agent and model of an existing one cannot change. `sandbox`
     is formal_compute.sandbox_kind: a run any part of which was not made in the full sandbox on the machine's own
     kernel records how it was made."""
@@ -138,12 +138,16 @@ def prepare(directory, *, agent, model, reasoning, tasks, code_root, data_root=N
     selected = parse_tasks(tasks, len(index)) if not isinstance(tasks, list) else tasks
     settings = {"benchmark": bench.BENCHMARK, "protocol": bench.PROTOCOL, "agent": agent, "model": model,
                 "reasoning": reasoning or REASONING}
+    if internal_mixed:
+        if (agent, model, settings["reasoning"]) != bench.MIXED_AUTHOR:
+            raise ValueError("--internal-mixed requires Codex gpt-6.3-astra high")
+        settings["protocol"] = bench.MIXED
     config_path, state_path = directory / "bench.json", directory / "state.json"
     if config_path.is_file():
         config = bench.read(config_path)
         if reasoning is None:
             settings["reasoning"] = config.get("reasoning")   # a run keeps the effort it was started with
-        changed = [key for key in ("agent", "model", "reasoning") if config.get(key) != settings[key]]
+        changed = [key for key in ("agent", "model", "reasoning", "protocol") if config.get(key) != settings[key]]
         if changed:
             raise ValueError(f"{directory} was started with another {', '.join(changed)}; use a new output directory")
         state = bench.read(state_path)
@@ -165,17 +169,49 @@ def prepare(directory, *, agent, model, reasoning, tasks, code_root, data_root=N
     return directory, config, state, selected
 
 
+def check_task_protocol(directory, config, row):
+    """Do not resume or publish tasks copied from a differently configured run."""
+    project = directory / ".runtime_runs/projects" / row["project"]
+    workflow = project / "workflow.json"
+    if not workflow.is_file():
+        raise ValueError(f"{project.name}: missing workflow for protocol check")
+    request = bench.read(workflow).get("request") or {}
+    try:
+        protocol = bench.result_protocol(request)
+    except ValueError as error:
+        raise ValueError(f"{project.name}: {error}") from error
+    if (protocol != config["protocol"] or request.get("mode") != "benchmark"
+            or request["worker_provider"] != AGENTS.get(config["agent"], config["agent"])
+            or (config.get("model") and request["model"] != config["model"])
+            or request["reasoning_effort"] != config["reasoning"]):
+        raise ValueError(f"{project.name}: task protocol or constructor conflicts with bench.json")
+    result_file = project / bench.RESULT_FILE
+    if result_file.is_file():
+        result = bench.read(result_file)
+        expected = {"protocol": protocol, "worker_provider": request["worker_provider"],
+                    "model": request["model"], "reasoning": request["reasoning_effort"]}
+        if protocol == bench.MIXED:
+            expected.update(reviewer_model=request["reviewer_model"],
+                            reviewer_reasoning=request["reviewer_reasoning_effort"])
+        if any(result.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"{project.name}: result protocol or models conflict with workflow.json")
+
+
 def task_command(directory, config, row, python=sys.executable):
     """The child process of one dispatch: a new attempt, or the continuation of an existing project."""
     command = [python, "-P", "-m", __package__, "--workspace", str(directory)]
     if (directory / ".runtime_runs/projects" / row["project"] / "workflow.json").is_file():
+        check_task_protocol(directory, config, row)
         return command + ["resume", row["project"]]
     command += ["--worker-provider", provider_of(config["agent"])]
     if config.get("model"):
         command += ["--model", config["model"]]
     if config.get("reasoning"):
         command += ["--reasoning", config["reasoning"]]
-    return command + ["bench", "_task", "--task", str(row["task"]), "--project", row["project"]]
+    command += ["bench", "_task"]
+    if config.get("protocol") == bench.MIXED:
+        command.append("--internal-mixed")
+    return command + ["--task", str(row["task"]), "--project", row["project"]]
 
 
 def brief(error, limit=200):
@@ -201,7 +237,7 @@ def outcome(directory, row, exit_code):
             "error": found.get("error"), "blocking": bool(found.get("dispatch_blocking"))}
 
 
-def run(directory, *, agent, model=None, reasoning=None, tasks="all", jobs=None, shard_spec=None,
+def run(directory, *, agent, model=None, reasoning=None, tasks="all", jobs=None, shard_spec=None, internal_mixed=False,
         code_root=None, launch=None, sleep=time.sleep, announce=print):
     """Dispatch the selected tasks of an output directory until all have ended or dispatching is paused."""
     host_mode.refuse_benchmark(directory)
@@ -222,7 +258,7 @@ def run(directory, *, agent, model=None, reasoning=None, tasks="all", jobs=None,
     with owned(directory):
         directory, config, state, selected = prepare(directory, agent=agent, model=model, reasoning=reasoning,
                                                      tasks=tasks, code_root=code_root, data_root=data_root,
-                                                     sandbox=sandbox)
+                                                     sandbox=sandbox, internal_mixed=internal_mixed)
         selected = set(shard(selected, shard_spec))
         jobs = jobs or recommended_jobs()
         launch = launch or (lambda command, log: subprocess.Popen(
@@ -230,6 +266,10 @@ def run(directory, *, agent, model=None, reasoning=None, tasks="all", jobs=None,
             start_new_session=True))
         rows = [row for key, row in sorted(state["tasks"].items(), key=lambda item: int(item[0]))
                 if row["task"] in selected]
+        # Validate every restored project before the first parallel child starts.
+        for row in rows:
+            if row["state"] == DONE or (directory / ".runtime_runs/projects" / row["project"] / "workflow.json").is_file():
+                check_task_protocol(directory, config, row)
         active, paused, stop, signalled = {}, None, [], False
         handlers = {name: signal.signal(name, lambda *_: stop.append(True)) for name in (signal.SIGINT, signal.SIGTERM)}
         announce(f"{len(rows)} tasks, {sum(row['state'] == DONE for row in rows)} already ended; {jobs} in parallel")
@@ -451,6 +491,7 @@ def report(directory, *, name=None, organization=None):
         return {**summary, "complete": False, "tasks_not_ended": missing}
     results = {}
     for task in range(1, count + 1):
+        check_task_protocol(directory, config, rows[task])
         usage = task_usage(directory / ".runtime_runs/projects" / rows[task]["project"])
         results[str(task)] = {"status": rows[task]["status"], **({"usage": usage} if usage else {})}
     save(directory / "results.json", {"benchmark": bench.BENCHMARK, "results": results})
@@ -459,14 +500,17 @@ def report(directory, *, name=None, organization=None):
                    if entry.get("usage", {}).get("constructor", {}).get("turns_with_usage")]
     tokens = [(usage["input_tokens"] + usage["output_tokens"]) / 1e6 for usage in constructor]
     ended = max(row["ended_utc"] for row in rows.values())
+    mixed = config.get("protocol") == bench.MIXED
     lines = [
-        "# One entry on the FunCADBench leaderboard, written by `bench report`.",
+        "# Internal mixed-model run." if mixed else "# One entry on the FunCADBench leaderboard, written by `bench report`.",
         f"name: {json.dumps(name or config['model'] or config['agent'])}",
         f"organization: {json.dumps(organization.strip())}",
         f"model: {json.dumps(config['model'] or 'default')}",
         f"agent: {json.dumps(config['agent'])}",
         f"reasoning: {json.dumps(config['reasoning'] or 'default')}",
-        "", "track: harness", f"protocol: {bench.PROTOCOL}", f"date: {json.dumps(ended[:10])}",
+        *([f"reviewer_model: {bench.MIXED_REVIEWER[0]}", f"reviewer_reasoning: {bench.MIXED_REVIEWER[1]}"] if mixed else []),
+        "", "track: internal" if mixed else "track: harness",
+        f"protocol: {config.get('protocol', bench.PROTOCOL)}", f"date: {json.dumps(ended[:10])}",
         "# full; shared-proc: made in a container whose /proc the sandbox shared; gvisor: the full sandbox in a",
         "# gVisor kernel (a container that refuses a new /proc), whose sandbox starts take longer.",
         f"sandbox: {config.get('sandbox', 'full')}",
@@ -520,6 +564,10 @@ def submit(directory, output, *, redact=True):
     state = bench.read(directory / "state.json")
     if output.exists():
         raise ValueError(f"{output} exists; a submission is written to a new directory")
+    config = bench.read(directory / "bench.json")
+    for row in state["tasks"].values():
+        if row["state"] == DONE:
+            check_task_protocol(directory, config, row)
     exported, without, not_ended = [], [], []
     for key, row in sorted(state["tasks"].items(), key=lambda item: int(item[0])):
         if row["state"] != DONE:

@@ -210,6 +210,8 @@ def start(workspace,project_id,task=None,*,title=None,scene_path=None,executable
         worker_provider,effective_model,state["request"]["reasoning_effort"],binding,workspace=workspace,provider=reviewer_provider,
         reviewer_model=reviewer_model,reviewer_reasoning=reviewer_reasoning,executable=reviewer_executable,
         context_window=context_window,reviewer_context_window=reviewer_context_window))
+    if mode == "benchmark" and binding is not None:
+        state["request"]["protocol"] = bench.result_protocol(state["request"])
     if experiment_path is not None:
         state["request"]["frozen_experiment_sha256"]=install_experiment(project,Path(experiment_path))
     write_json_atomic(project/"workflow.json",state)

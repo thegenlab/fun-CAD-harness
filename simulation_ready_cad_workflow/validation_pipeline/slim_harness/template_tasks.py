@@ -35,11 +35,26 @@ def saved_samples(path):
     return samples
 
 
-def resolved_plan(template, protocol):
+def resolved_plan(template, protocol, structure=None, bodies=None):
+    trials = [asdict(trial) for trial in template.trials]
+    if structure:
+        if set(structure) - {t["id"] for t in trials}:
+            raise ValueError("Structural motion names an unknown trial")
+        roles = {role for expected in structure.values() for role in expected}
+        if not bodies or roles != set(bodies) or len(set(bodies.values())) != len(roles):
+            raise ValueError("STRUCTURE_BODIES must map each required role to a distinct source body")
+        for trial in trials:
+            expected = structure.get(trial["id"])
+            if expected:
+                if set(expected.values()) - {"move", "turn", "drop_turn", "rise_turn"}:
+                    raise ValueError("Unknown structural motion requirement")
+                trial["structure_motion"] = {
+                    role: {"body": bodies[role], "motion": motion} for role, motion in expected.items()
+                }
     return {"family_id": template.family_id, "variant": template.variant,
             "source_task_ids": list(template.source_task_ids), "protocol": protocol,
             "required_signals": list(template.required_signals),
-            "trials": [asdict(trial) for trial in template.trials]}
+            "trials": trials}
 
 
 def requested_parameter_value(value):
@@ -245,18 +260,26 @@ def main():
         entry = sources.get(key)
         if not isinstance(entry, dict) or entry.get("value") != protocol[key] or not entry.get("source"):
             raise ValueError("Parameter provenance requires value and source for " + key)
-    plan = resolved_plan(template, protocol)
+    plan = resolved_plan(template, protocol, getattr(template_module, "STRUCTURE_MOTION", None),
+                         getattr(binding, "STRUCTURE_BODIES", None))
     if args.operation == "plan":
         write_json_atomic(Path(request["output"]), plan)
         return
     if json.loads(json.dumps(plan)) != read(request["plan"]):
         raise ValueError("Resolved template changed after independent filling")
     if args.operation == "precheck":
+        if getattr(template_module, "STRUCTURE_MOTION", None):
+            ids = {b["id"] for b in read(request["prepared"])["bodies"]}
+            unknown = set(binding.STRUCTURE_BODIES.values()) - ids
+            if unknown:
+                raise ValueError(f"Unknown prepared bodies in STRUCTURE_BODIES: {sorted(unknown)}")
         precheck_binding(template, binding, protocol, request, runtime, created)
         return
+    trial = next(t for t in plan["trials"] if t["id"] == request["trial"])
+    tracked = tuple(rule["body"] for rule in trial.get("structure_motion", {}).values())
     runtime.execute(template, checked_binding(binding, request, runtime, created), protocol,
                     source_dir=request["prepared"], output=request["output"],
-                    step_s=request["step_s"], trial_id=request["trial"])
+                    step_s=request["step_s"], trial_id=request["trial"], motion_bodies=tracked)
 
 
 if __name__ == "__main__":

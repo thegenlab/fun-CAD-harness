@@ -67,7 +67,30 @@ def implementation_binding(extra=()):
     return bound_files(files)
 
 
-def trial_complete(directory, trial, prepared):
+def structural_motion(requirements, prepared, extrema):
+    """Apply the template rules to native per-step extrema for the declared bodies."""
+    movable = {b["id"] for b in prepared["bodies"] if not b["fixed"]}
+    evidence = {}
+    for role, rule in requirements.items():
+        values = extrema[rule["body"]]
+        metrics = {key: values[key] for key in ("travel_m", "angle_rad", "drop_m", "rise_m")}
+        if not all(math.isfinite(value) and value >= 0 for value in metrics.values()):
+            raise ValueError("Invalid native motion extrema")
+        evidence[role] = dict(body=rule["body"], motion=rule["motion"], **metrics)
+    for row in evidence.values():
+        # Reject numerical chatter. Task-specific stroke, contact and timing
+        # tests remain mandatory and determine the actual working ranges.
+        turns = row["angle_rad"] > .01
+        row["passed"] = row["body"] in movable and {
+            "turn": turns,
+            "move": turns or row["travel_m"] > 1e-5,
+            "drop_turn": turns and row["drop_m"] > 1e-5,
+            "rise_turn": turns and row["rise_m"] > 1e-5,
+        }[row["motion"]]
+    return evidence
+
+
+def trial_complete(directory, trial, prepared, *, structure_report=None):
     """A full CSV and complete original-body pose interval must back each verdict."""
     native = read(directory / "summary.json")["trials"]
     if len(native) != 1 or native[0].get("id") != trial["id"]:
@@ -113,6 +136,15 @@ def trial_complete(directory, trial, prepared):
                 return False
             first = now if first is None else first
             previous = last = now
+    if trial.get("structure_motion"):
+        extrema = report.get("motion_extrema", {})
+        if set(extrema) != {rule["body"] for rule in trial["structure_motion"].values()}:
+            return False
+        evidence = structural_motion(trial["structure_motion"], prepared, extrema)
+        if structure_report is not None:
+            structure_report.update(evidence)
+        if not evidence or any(not item["passed"] for item in evidence.values()):
+            return False
     receipt = read(directory / "native-model-binding.json")
     return (first == 0. and last is not None and abs(last - trial["duration_s"]) < 1e-9
             and receipt.get("source_model_retained") is True
@@ -456,10 +488,14 @@ def evaluate(host):
                 command("run", {**request, "prepared": str(prepared_file), "output": str(output),
                                 "trial": trial["id"], "step_s": host.step_s}, host.chrono_python, timeout)
                 native = read(output / "summary.json")["trials"][0]
+                report = {}
                 row.update(execution_status=native["status"], assertions=native.get("checks", []),
-                           physical_pass=trial_complete(output, trial, prepared))
+                           physical_pass=trial_complete(output, trial, prepared, structure_report=report))
+                if report:
+                    row["structural_motion"] = report
                 if not row["physical_pass"]:
-                    row["failure"] = native
+                    failed = [role for role, item in report.items() if not item["passed"]]
+                    row["failure"] = {"missing_structural_motion": failed} if failed else native
             except host.budget_errors as exc:
                 row.update(execution_status="BUDGET_EXHAUSTED", failure={"issues": [str(exc)]})
                 raise

@@ -130,6 +130,7 @@ class TemplateWorkflowPrecheckTests(unittest.TestCase):
 
     def review(self,binding_dir,prompt,*args,**kwargs):
         self.review_calls += 1
+        self.last_prompt = prompt
         prepared = binding_dir.parent/'prepared/prepared.json'
         self.assertTrue(prepared.is_file(), 'Reviewer must receive an already prepared model')
         self.assertIn(str(prepared),prompt)
@@ -162,6 +163,13 @@ class TemplateWorkflowPrecheckTests(unittest.TestCase):
                                                   'functional_pass':None,'error':self.runtime_error}]})
         else: raise AssertionError(operation)
         return SimpleNamespace(returncode=0,stdout=b'',stderr=b'')
+
+    def test_motion_prompt_only_for_declaring_templates(self):
+        workflow.run_revision(self.flow)
+        self.assertNotIn('STRUCTURE_BODIES', self.last_prompt)
+        (self.design / 'task_template.py').write_text('STRUCTURE_MOTION = {"first": {"shaft": "turn"}}')
+        workflow.run_revision(self.flow)
+        self.assertIn('STRUCTURE_BODIES', self.last_prompt)
 
     def test_reviewer_repairs_precheck_on_same_prepared_source_and_trials_keep_first_opportunity(self):
         self.precheck_failures = 1
