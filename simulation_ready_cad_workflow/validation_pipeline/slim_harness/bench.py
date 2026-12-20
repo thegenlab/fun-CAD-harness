@@ -112,11 +112,21 @@ def execution_mode(workspace=None):
 
 
 def result_protocol(request):
-    # Earlier cluster pilot workflows recorded the two roles but no protocol key.
-    if (request.get("reviewer_model"), request.get("reviewer_reasoning_effort")) == MIXED_REVIEWER and (
-            request.get("worker_provider"), request.get("model"), request.get("reasoning_effort")) == MIXED_AUTHOR:
-        return MIXED
-    return PROTOCOL
+    """Infer legacy protocol only from a complete, supported pair of roles."""
+    author = (request.get("worker_provider"), request.get("model"), request.get("reasoning_effort"))
+    reviewer = (request.get("reviewer_provider"), request.get("reviewer_model"),
+                request.get("reviewer_reasoning_effort"))
+    if request.get("binding") != BINDING or not all(author):
+        raise ValueError("Incomplete benchmark protocol settings")
+    if reviewer == author:
+        protocol = PROTOCOL
+    elif author == MIXED_AUTHOR and reviewer == ("codex", *MIXED_REVIEWER):
+        protocol = MIXED
+    else:
+        raise ValueError("Reviewer does not match a supported benchmark protocol")
+    if request.get("protocol", protocol) != protocol:
+        raise ValueError("Recorded protocol disagrees with the reviewer")
+    return protocol
 
 
 def write_result(workspace, project):
@@ -182,6 +192,9 @@ def replay(workspace, source, *, output=None, chrono_python=None, evaluate=None)
     workspace, source = Path(workspace).resolve(), Path(source).resolve()
     recorded = read(source / RESULT_FILE) if (source / RESULT_FILE).is_file() else None
     state = read(source / "workflow.json")
+    protocol = result_protocol(state.get("request", {}))
+    if recorded and recorded.get("protocol") != protocol:
+        raise ValueError("Recorded result protocol disagrees with the workflow")
     family = read(source / "mode.json")["family"]
     found = last_evaluated(source)
     if found is None:
@@ -196,7 +209,7 @@ def replay(workspace, source, *, output=None, chrono_python=None, evaluate=None)
     record = evaluate(family, found[0], found[1], output,
                       chrono_python=chrono_python or state.get("chrono_python"))
     report = {
-        "benchmark": BENCHMARK, "protocol": result_protocol(state.get("request", {})), "source": str(source), "replay": str(output),
+        "benchmark": BENCHMARK, "protocol": protocol, "source": str(source), "replay": str(output),
         "task": record["task"], "family": record["family"], "model": (state.get("request") or {}).get("model"),
         "recorded": recorded.get("status") if recorded else None, "replayed": record["status"],
         # Only a recorded pass is vouched for: without the run's 300 s limit a recorded failure may pass here.

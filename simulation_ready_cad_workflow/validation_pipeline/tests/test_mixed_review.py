@@ -72,3 +72,51 @@ class MixedReviewTests(unittest.TestCase):
                          ("gpt-6.3-astra", "high"))
         with self.assertRaisesRegex(ValueError, "protocol"):
             bench_batch.prepare(self.out, **options, internal_mixed=True)
+
+    def test_foreign_protocol_rejected_before_resume_report_and_submit(self):
+        from ..slim_harness import modes
+
+        for mixed_batch in (False, True):
+            directory, config, state, _ = bench_batch.prepare(
+                self.out / str(mixed_batch), agent="codex", model="gpt-6.3-astra", reasoning="high",
+                tasks="all", code_root=self.code, internal_mixed=mixed_batch)
+            project = directory / ".runtime_runs/projects/t01"
+            row = state["tasks"]["1"]
+            row.update(state="done", status="passed", ended_utc=bench_batch.now())
+            write(directory / "state.json", state)
+            settings = modes.reviewer_request(*bench.MIXED_AUTHOR, "fresh" if mixed_batch else bench.MIXED)
+            request = dict(mode="benchmark", worker_provider="codex", model=config["model"],
+                           reasoning_effort="high", **settings)
+            request.pop("protocol", None)  # Legacy project restored from a pilot.
+            write(project / "workflow.json", {"request": request, "complete_instance_pass": True})
+            write(project / "mode.json", {"family": "BM01"})
+            bench.write_result(directory, project)
+            with self.assertRaisesRegex(ValueError, "t01.*protocol"):
+                bench_batch.task_command(directory, config, row)
+            with self.assertRaisesRegex(ValueError, "t01.*protocol"):
+                bench_batch.report(directory, organization="Lab")
+            self.assertFalse((directory / "results.json").exists())
+            with self.assertRaisesRegex(ValueError, "t01.*protocol"):
+                bench_batch.submit(directory, directory / "export")
+            self.assertFalse((directory / "export").exists())
+
+    def test_conflicting_result_and_reviewer_are_rejected(self):
+        from ..slim_harness import modes
+
+        directory, config, state, _ = bench_batch.prepare(
+            self.out, agent="codex", model="gpt-6.3-astra", reasoning="high",
+            tasks="all", code_root=self.code, internal_mixed=True)
+        row = state["tasks"]["1"]
+        row.update(state="done", status="passed", ended_utc=bench_batch.now())
+        write(directory / "state.json", state)
+        project = directory / ".runtime_runs/projects/t01"
+        request = dict(mode="benchmark", worker_provider="codex", model=config["model"], reasoning_effort="high",
+                       **modes.reviewer_request(*bench.MIXED_AUTHOR, bench.MIXED))
+        self.assertEqual(request["protocol"], bench.MIXED)
+        write(project / "workflow.json", {"request": request})
+        write(project / bench.RESULT_FILE, {"protocol": "v1"})
+        with self.assertRaisesRegex(ValueError, "t01.*protocol"):
+            bench_batch.report(directory, organization="Lab")
+        request["reviewer_provider"] = "other"
+        with self.assertRaisesRegex(ValueError, "protocol"):
+            bench.result_protocol(request)

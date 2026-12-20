@@ -169,10 +169,39 @@ def prepare(directory, *, agent, model, reasoning, tasks, code_root, data_root=N
     return directory, config, state, selected
 
 
+def check_task_protocol(directory, config, row):
+    """Do not resume or publish tasks copied from a differently configured run."""
+    project = directory / ".runtime_runs/projects" / row["project"]
+    workflow = project / "workflow.json"
+    if not workflow.is_file():
+        raise ValueError(f"{project.name}: missing workflow for protocol check")
+    request = bench.read(workflow).get("request") or {}
+    try:
+        protocol = bench.result_protocol(request)
+    except ValueError as error:
+        raise ValueError(f"{project.name}: {error}") from error
+    if (protocol != config["protocol"] or request.get("mode") != "benchmark"
+            or request["worker_provider"] != AGENTS.get(config["agent"], config["agent"])
+            or (config.get("model") and request["model"] != config["model"])
+            or request["reasoning_effort"] != config["reasoning"]):
+        raise ValueError(f"{project.name}: task protocol or constructor conflicts with bench.json")
+    result_file = project / bench.RESULT_FILE
+    if result_file.is_file():
+        result = bench.read(result_file)
+        expected = {"protocol": protocol, "worker_provider": request["worker_provider"],
+                    "model": request["model"], "reasoning": request["reasoning_effort"]}
+        if protocol == bench.MIXED:
+            expected.update(reviewer_model=request["reviewer_model"],
+                            reviewer_reasoning=request["reviewer_reasoning_effort"])
+        if any(result.get(key) != value for key, value in expected.items()):
+            raise ValueError(f"{project.name}: result protocol or models conflict with workflow.json")
+
+
 def task_command(directory, config, row, python=sys.executable):
     """The child process of one dispatch: a new attempt, or the continuation of an existing project."""
     command = [python, "-P", "-m", __package__, "--workspace", str(directory)]
     if (directory / ".runtime_runs/projects" / row["project"] / "workflow.json").is_file():
+        check_task_protocol(directory, config, row)
         return command + ["resume", row["project"]]
     command += ["--worker-provider", provider_of(config["agent"])]
     if config.get("model"):
@@ -237,6 +266,10 @@ def run(directory, *, agent, model=None, reasoning=None, tasks="all", jobs=None,
             start_new_session=True))
         rows = [row for key, row in sorted(state["tasks"].items(), key=lambda item: int(item[0]))
                 if row["task"] in selected]
+        # Validate every restored project before the first parallel child starts.
+        for row in rows:
+            if row["state"] == DONE or (directory / ".runtime_runs/projects" / row["project"] / "workflow.json").is_file():
+                check_task_protocol(directory, config, row)
         active, paused, stop, signalled = {}, None, [], False
         handlers = {name: signal.signal(name, lambda *_: stop.append(True)) for name in (signal.SIGINT, signal.SIGTERM)}
         announce(f"{len(rows)} tasks, {sum(row['state'] == DONE for row in rows)} already ended; {jobs} in parallel")
@@ -458,6 +491,7 @@ def report(directory, *, name=None, organization=None):
         return {**summary, "complete": False, "tasks_not_ended": missing}
     results = {}
     for task in range(1, count + 1):
+        check_task_protocol(directory, config, rows[task])
         usage = task_usage(directory / ".runtime_runs/projects" / rows[task]["project"])
         results[str(task)] = {"status": rows[task]["status"], **({"usage": usage} if usage else {})}
     save(directory / "results.json", {"benchmark": bench.BENCHMARK, "results": results})
@@ -530,6 +564,10 @@ def submit(directory, output, *, redact=True):
     state = bench.read(directory / "state.json")
     if output.exists():
         raise ValueError(f"{output} exists; a submission is written to a new directory")
+    config = bench.read(directory / "bench.json")
+    for row in state["tasks"].values():
+        if row["state"] == DONE:
+            check_task_protocol(directory, config, row)
     exported, without, not_ended = [], [], []
     for key, row in sorted(state["tasks"].items(), key=lambda item: int(item[0])):
         if row["state"] != DONE:
