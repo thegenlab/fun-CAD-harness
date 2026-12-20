@@ -541,6 +541,16 @@ def _publish(config, secrets, session_identifiers=()):
         with path.open('xb') as stream:
             stream.write(data)
         path.chmod(0o600)
+    if formal and not config['formal_export_issues']:
+        # Verified work is durable in public/work. Keep failed handoffs for diagnosis.
+        # Cleanup errors must not invalidate a completed turn.
+        try:
+            for i in range(len(index)):
+                (volumes / f'{i}.tgz').unlink()
+            (volumes / 'index.json').unlink()
+            volumes.rmdir()
+        except OSError:
+            config['volume_cleanup_pending'] = True
     return inventory
 
 
@@ -593,6 +603,8 @@ def run_prepared(bundle, runtime_profile, cancel_event=None, *, preflight_only=F
                 owned_worker_stopped=invocation['owned_worker_stopped'], io_threads_stopped=invocation['io_threads_stopped'])
             if clean and same and result['temporary_account_removed']:
                 result['public_export_files'] = _publish(config, secrets, _account_identifiers(original))
+                if config.get('volume_cleanup_pending'):
+                    result['volume_cleanup_pending'] = True
                 result['public_export_released'] = True
                 result['work_export_complete'] = not config.get('formal_export_issues', [])
                 result['export_skipped'] = config.get('formal_export_issues', [])

@@ -74,6 +74,21 @@ class TurnFolders(unittest.TestCase):
 
 
 class PublishedTurnTests(TurnFolders):
+    def test_native_handoff_releases_verified_volumes_and_only_duplicate_public_files(self):
+        from ..benchmark_sandbox.remote.cpu.native_codex import _publish
+        run = self.live.parent
+        _publish(dict(pair_root=str(run), work=str(self.live), srt_output=str(run / 'runtime'),
+                      formal_turn={'schema_version': 1}), [])
+        public = run / 'public/work'
+        self.assertEqual(listing(public), listing(self.live))
+        write(public, {'unique.txt': b'unique'})
+        report = self.release()
+        self.assertTrue(report['passed'], report)
+        self.assertFalse((run / 'offline-volumes').exists())
+        self.assertEqual(listing(public), {'unique.txt': b'unique'})
+        self.assertEqual((self.design / MESH).stat().st_size, 8192)
+        self.assert_outside_untouched()
+
     def test_only_this_turns_changes_remain_and_the_design_is_never_modified(self):
         design_before = listing(self.design)
         report = self.release()
@@ -293,6 +308,35 @@ class PublicationKeepsSharedFilesTests(unittest.TestCase):
 
     def publish(self):
         formal_worker._publish_work(self.exported, self.design, seed=self.seed, complete=True)
+
+    def test_failed_copy_preserves_design_and_can_be_retried(self):
+        before = listing(self.design)
+        write(self.exported, {'model.py': b'new', 'second.txt': b'more'})
+        (self.exported / OLD_MESH).unlink()
+        copy = shutil.copyfileobj
+
+        def fail_second(src, dest, **kwargs):
+            if Path(src.name).name == 'second.txt':
+                dest.write(b'part')
+                raise OSError(28, 'disk full')
+            return copy(src, dest, **kwargs)
+
+        with patch.object(shutil, 'copyfileobj', fail_second), self.assertRaises(OSError):
+            self.publish()
+        self.assertEqual(listing(self.design), before)
+        self.publish()
+        self.assertEqual(listing(self.design), listing(self.exported))
+
+    def test_failed_relocation_rolls_back_edits_deletions_and_new_files(self):
+        before = listing(self.design)
+        write(self.exported, {'model.py': b'new', 'new/file.txt': b'more'})
+        (self.exported / OLD_MESH).unlink()
+        with self.assertRaises(OSError):
+            formal_worker._publish_work(self.exported, self.design, seed=self.seed, complete=True,
+                                            guest_work='/work', relocation_private=self.seed / 'model.py')
+        self.assertEqual(listing(self.design), before)
+        self.assertFalse((self.design / 'new').exists())
+        self.assertTrue(os.path.samefile(self.earlier / OLD_MESH, self.design / OLD_MESH))
 
     def test_unchanged_files_are_left_in_place_and_stay_shared(self):
         before = {name: os.stat(self.design / name) for name in ('model.py', OLD_MESH, MESH)}

@@ -265,6 +265,10 @@ def release_turn_copies(private, *, transport_output, stage, design=None, export
         if published and not readonly and exported and design is not None and _real_directory(design):
             report['retained']['unchanged_work'] = str(design)
             report['retained']['changed_work'] = exported
+            # Native Codex restores a separate public tree before the transport copies it.
+            # Compare it before _release_work removes the host's unchanged exports.
+            public = inside(output / 'backend-run' / 'public' / 'work')
+            _release_duplicates(str(private), exported, [public], report, 'public_work')
             _release_work(str(private), exported, seed, live, str(design), report)
         elif readonly and seed and live:
             # A read-only review cannot change its input: keep the staged copy.
